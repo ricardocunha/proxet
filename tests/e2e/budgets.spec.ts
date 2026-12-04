@@ -26,6 +26,53 @@ function cell(page: Page, category: string, column: "limit" | "spent" | "left") 
   return budgetRow(page, category).getByRole("cell").nth(index);
 }
 
+/** Today's UTC date at 12:00, as a datetime-local value. */
+function todayAtNoon(): string {
+  return `${new Date().toISOString().slice(0, 10)}T12:00`;
+}
+
+/** The 15th of the previous UTC month at 12:00, as a datetime-local value. */
+function previousMonthAtNoon(): string {
+  const now = new Date();
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 15));
+  return `${d.toISOString().slice(0, 10)}T12:00`;
+}
+
+/** Create a transaction through the Transactions page "New Transaction" dialog. */
+async function addTransaction(
+  page: Page,
+  opts: {
+    date: string;
+    description: string;
+    amount: string;
+    category: string;
+    isIncome?: boolean;
+  },
+) {
+  await page.goto("/transactions");
+  await page
+    .getByRole("banner")
+    .getByRole("button", { name: "Add Transaction" })
+    .click();
+  const modal = page.getByRole("dialog", { name: "New Transaction" });
+  await modal.getByLabel("Date").fill(opts.date);
+  await modal.getByLabel("Description").fill(opts.description);
+  await modal
+    .getByRole("spinbutton", { name: "Amount", exact: true })
+    .fill(opts.amount);
+  await modal.getByLabel("Account").selectOption("Main (PLN)");
+  await modal.getByLabel("Category").selectOption({ label: opts.category });
+  if (opts.isIncome) {
+    await modal.getByLabel("Income").check();
+  }
+  await modal.getByRole("button", { name: "Create Transaction" }).click();
+  await expect(modal).toBeHidden();
+}
+
+// Dates are entered in the browser's time zone; pin it to UTC so "this
+// month" in the browser is the server's UTC month (design section 7).
+test.use({ timezoneId: "UTC" });
+
 test.describe("Budgets page", () => {
   test("sidebar link opens the Budgets page", async ({
     page,
@@ -155,5 +202,42 @@ test.describe("Budgets page", () => {
       ),
     ).toBeVisible();
     await expect(page.getByText("0 of 3 budgets")).toBeVisible();
+  });
+
+  test("shows spent, left, and the over state", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await addBudget(page, "Transport", "100");
+    await expect(cell(page, "Transport", "left")).toHaveText("100.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Train ticket",
+      amount: "60.00",
+      category: "Transport",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Transport", "spent")).toHaveText("60.00 PLN");
+    await expect(cell(page, "Transport", "left")).toHaveText("40.00 PLN");
+    await expect(
+      budgetRow(page, "Transport").getByText("Over budget"),
+    ).toHaveCount(0);
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Taxi",
+      amount: "50.00",
+      category: "Transport",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Transport", "spent")).toHaveText("110.00 PLN");
+    await expect(cell(page, "Transport", "left")).toHaveText(
+      "Over by 10.00 PLN",
+    );
+    await expect(
+      budgetRow(page, "Transport").getByText("Over budget", { exact: true }),
+    ).toBeVisible();
   });
 });
