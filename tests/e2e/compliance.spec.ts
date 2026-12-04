@@ -40,6 +40,12 @@ test.describe("Data export", () => {
     page,
     signedInUser,
   }) => {
+    await page.goto("/budgets");
+    await page.getByLabel("Category").selectOption({ label: "Groceries" });
+    await page.getByLabel("Monthly limit").fill("123.45");
+    await page.getByRole("button", { name: "Add budget" }).click();
+    await expect(page.getByText("1 of 3 budgets")).toBeVisible();
+
     await page.goto("/settings");
     const downloadPromise = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download my data" }).click();
@@ -60,6 +66,9 @@ test.describe("Data export", () => {
     ).toContain("Main");
     expect(files["transactions.csv"]).toBeDefined();
     expect(files["categories.csv"]).toBeDefined();
+    expect(json.budgets).toHaveLength(1);
+    expect(json.budgets[0].limit_minor).toBe(12345);
+    expect(files["budgets.csv"]).toBeDefined();
   });
 
   test("rejects unauthenticated export requests", async ({
