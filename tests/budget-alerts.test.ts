@@ -205,3 +205,34 @@ describe("over-budget email content", () => {
     expect(email.subject).not.toContain("Secret Pancake Palace");
   });
 });
+
+describe("at most one email per budget per month", () => {
+  it("a second check sends nothing new and tells the engine the budget was handled", async () => {
+    const user = await seedUser();
+    const { engine, calls } = fakeEngine((budgetId, request) => ({
+      status: "over",
+      notify: !request.notified_budget_ids.includes(budgetId),
+    }));
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    expect(getCapturedEmails(user.email)).toHaveLength(1);
+    expect(calls).toHaveLength(2);
+    expect(calls[0].notified_budget_ids).toEqual([]);
+    expect(calls[1].notified_budget_ids).toEqual([user.budgetId]);
+  });
+
+  it("two parallel checks against an engine that always says notify send one email", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine();
+
+    await Promise.all([
+      checkBudgetAlerts(user.userId, { engine, now: DECEMBER }),
+      checkBudgetAlerts(user.userId, { engine, now: DECEMBER }),
+    ]);
+
+    expect(getCapturedEmails(user.email)).toHaveLength(1);
+    expect(await ledgerRows(user.budgetId)).toHaveLength(1);
+  });
+});
