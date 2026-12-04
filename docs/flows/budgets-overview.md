@@ -38,7 +38,7 @@ sequenceDiagram
 - Limits go through `parseLimit` (`parseAmountToMinor`, range 1 to 2,000,000,000 minor units). Error codes: `invalid_limit`, `not_found`, `budget_exists`, `budget_limit_reached` (with `limit`).
 - Create: one transaction. Lock the user row (`FOR UPDATE`), `ownedEntityExists("category", ..., tx)`, `checkBudgetLimit`, insert with `ON CONFLICT DO NOTHING` on `(user_id, category_id)`; an empty insert result is `budget_exists`.
 - Update and delete filter by `id` and `user_id` in one statement. A budget of another user gives the same `not_found` as a missing id.
-- None of these call the engine.
+- Delete does not call the engine. Create and update call `suppressIfOver` after the write, which can record a `suppressed` ledger row (`docs/flows/budget-alerts.md`); it never fails the write.
 - Deleting a category deletes the budgets on it and on its subcategories (`categories.server.ts:deleteCategoryForUser`).
 
 ## Trade-offs
