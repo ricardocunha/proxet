@@ -324,3 +324,36 @@ describe("send failure", () => {
     expect((await ledgerRow(user.budgetId, "2026-12"))?.outcome).toBe("sent");
   });
 });
+
+describe("engine unavailable", () => {
+  const downEngine: BudgetEngine = async () => ({ ok: false });
+  const throwingEngine: BudgetEngine = async () => {
+    throw new Error("engine exploded");
+  };
+
+  it.each([
+    ["returns { ok: false }", downEngine],
+    ["throws", throwingEngine],
+  ] as const)(
+    "when the engine %s, the check resolves with nothing sent or recorded, and a later healthy check sends",
+    async (_label, brokenEngine) => {
+      const user = await seedUser();
+
+      const summary = await checkBudgetAlerts(user.userId, {
+        engine: brokenEngine,
+        now: DECEMBER,
+      });
+
+      expect(summary.engineAvailable).toBe(false);
+      expect(getCapturedEmails(user.email)).toEqual([]);
+      expect(await ledgerRows(user.budgetId)).toEqual([]);
+
+      await checkBudgetAlerts(user.userId, {
+        engine: fakeEngine().engine,
+        now: DECEMBER,
+      });
+
+      expect(getCapturedEmails(user.email)).toHaveLength(1);
+    },
+  );
+});
