@@ -303,3 +303,31 @@ describe("free-plan budget limit", () => {
     expect(await budgetRows(userA)).toHaveLength(4);
   });
 });
+
+describe("no race past the free limit", () => {
+  it("3 parallel creates with 2 budgets left: exactly 1 succeeds", async () => {
+    for (let i = 0; i < 2; i++) {
+      await createBudgetForUser(userA, {
+        categoryId: freshCategory(userA),
+        limit: "100",
+      });
+    }
+
+    const results = await Promise.all(
+      [0, 1, 2].map(() =>
+        createBudgetForUser(userA, {
+          categoryId: freshCategory(userA),
+          limit: "100",
+        }),
+      ),
+    );
+
+    expect(results.filter((r) => "success" in r)).toHaveLength(1);
+    expect(
+      results.filter(
+        (r) => "code" in r && r.code === "budget_limit_reached",
+      ),
+    ).toHaveLength(2);
+    expect(await budgetRows(userA)).toHaveLength(3);
+  });
+});
