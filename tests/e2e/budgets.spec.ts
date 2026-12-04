@@ -240,4 +240,52 @@ test.describe("Budgets page", () => {
       budgetRow(page, "Transport").getByText("Over budget", { exact: true }),
     ).toBeVisible();
   });
+
+  test("a parent budget counts spending in its subcategories", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await addBudget(page, "Groceries", "100");
+    await expect(cell(page, "Groceries", "spent")).toHaveText("0.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Carrots",
+      amount: "30.00",
+      category: "— Vegetables",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Groceries", "spent")).toHaveText("30.00 PLN");
+    await expect(cell(page, "Groceries", "left")).toHaveText("70.00 PLN");
+  });
+
+  test("income in the category does not reduce spent", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await addBudget(page, "Shopping", "100");
+    await expect(cell(page, "Shopping", "spent")).toHaveText("0.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Shoes",
+      amount: "40.00",
+      category: "Shopping",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Shopping", "spent")).toHaveText("40.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Shoes refund",
+      amount: "25.00",
+      category: "Shopping",
+      isIncome: true,
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Shopping", "spent")).toHaveText("40.00 PLN");
+    await expect(cell(page, "Shopping", "left")).toHaveText("60.00 PLN");
+  });
 });
