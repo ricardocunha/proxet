@@ -5,6 +5,7 @@ import { useState } from "react";
 import { m } from "#/paraglide/messages";
 import { getLocale } from "#/paraglide/runtime";
 import { BudgetsTable } from "#/components/budgets-table";
+import { parseLimit } from "#/lib/budget-limit";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -243,17 +244,27 @@ function AddBudgetForm({
 }) {
   const [categoryId, setCategoryId] = useState("");
   const [limit, setLimit] = useState("");
+  // Field errors are checked together before sending, so every problem
+  // shows at once. The server checks the limit again with the same rule.
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [limitError, setLimitError] = useState<string | null>(null);
+  // An error from the server that is not about one field.
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!categoryId) {
-      setError(m.budgets_error_category_required());
-      return;
-    }
-    setSubmitting(true);
+    const nextCategoryError = categoryId
+      ? null
+      : m.budgets_error_category_required();
+    const nextLimitError =
+      parseLimit(limit) === null ? m.budgets_error_invalid_limit() : null;
+    setCategoryError(nextCategoryError);
+    setLimitError(nextLimitError);
     setError(null);
+    if (nextCategoryError || nextLimitError) return;
+
+    setSubmitting(true);
     const result = await onCreate({ categoryId, limit });
     setSubmitting(false);
     if (result) {
@@ -281,6 +292,8 @@ function AddBudgetForm({
             id="budget-category"
             value={categoryId}
             onChange={(e) => setCategoryId(e.target.value)}
+            aria-invalid={categoryError ? true : undefined}
+            aria-describedby={categoryError ? "budget-category-error" : undefined}
           >
             <SelectItem value="">{m.budgets_category_placeholder()}</SelectItem>
             {options.map((option) => (
@@ -301,13 +314,34 @@ function AddBudgetForm({
             value={limit}
             onChange={(e) => setLimit(e.target.value)}
             maxLength={32}
-            aria-invalid={error ? true : undefined}
+            aria-invalid={limitError || error ? true : undefined}
+            aria-describedby={limitError ? "budget-limit-error" : undefined}
           />
         </div>
         <Button type="submit" disabled={submitting}>
           {submitting ? m.budgets_adding() : m.budgets_add_button()}
         </Button>
       </form>
+      {/* Field errors sit under the row, so the inputs and the button stay
+          aligned; each is tied to its field with aria-describedby. */}
+      {categoryError && (
+        <p
+          id="budget-category-error"
+          role="alert"
+          className="mt-2 text-sm text-destructive"
+        >
+          {categoryError}
+        </p>
+      )}
+      {limitError && (
+        <p
+          id="budget-limit-error"
+          role="alert"
+          className="mt-2 text-sm text-destructive"
+        >
+          {limitError}
+        </p>
+      )}
       {error && (
         <p role="alert" className="mt-2 text-sm text-destructive">
           {error}

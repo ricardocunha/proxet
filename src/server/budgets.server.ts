@@ -1,6 +1,6 @@
 import { and, asc, eq } from "drizzle-orm";
 import { db as defaultDb, schema, type Db } from "#/db";
-import { parseAmountToMinor } from "#/lib/money";
+import { parseLimit } from "#/lib/budget-limit";
 import { monthStart } from "#/server/ai-usage.server";
 import { checkBudgetLimit, type BudgetLimitResult } from "#/server/billing.server";
 import {
@@ -18,8 +18,8 @@ import { ownedEntityExists } from "#/server/ownership.server";
 // called by budgets.functions.ts with the session's user id. Every statement
 // is scoped by user_id; a foreign id is indistinguishable from a missing one.
 
-/** Largest accepted limit: 20,000,000.00 in major units, inside int4. */
-export const MAX_LIMIT_MINOR = 2_000_000_000;
+// The limit rule lives in #/lib/budget-limit so the page can check it too.
+export { MAX_LIMIT_MINOR, parseLimit } from "#/lib/budget-limit";
 
 export interface BudgetDeps {
   db?: Db;
@@ -55,15 +55,6 @@ const BUDGET_EXISTS: BudgetError = {
   error: "This category already has a budget.",
   code: "budget_exists",
 };
-
-/** Parse a limit entered as text. Only `parseAmountToMinor` touches the
- * string; the result must be a whole number of minor units in range. */
-export function parseLimit(raw: unknown): number | null {
-  if (typeof raw !== "string") return null;
-  const minor = parseAmountToMinor(raw);
-  if (minor === null || minor < 1 || minor > MAX_LIMIT_MINOR) return null;
-  return minor;
-}
 
 export async function createBudgetForUser(
   userId: string,
