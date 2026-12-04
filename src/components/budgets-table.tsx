@@ -46,6 +46,19 @@ export function formatBudgetAmount(minor: number): string {
   return `${formatMinor(minor)} ${m.analytics_currency()}`;
 }
 
+// Below md the table stacks: each budget becomes a card with the category on
+// top, one "label  value" line per figure (the label comes from the cell's
+// data-label), and the actions underneath. The column headers stay in the
+// accessibility tree (sr-only) so the table keeps its semantics.
+const HEAD_CLASS =
+  "h-auto px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+const ROW_CLASS =
+  "max-md:flex max-md:flex-col max-md:gap-1.5 max-md:px-3 max-md:py-3";
+const FIGURE_CLASS =
+  "px-3 text-right tabular-nums max-md:flex max-md:items-baseline max-md:justify-between max-md:gap-3 max-md:p-0 max-md:whitespace-normal max-md:before:content-[attr(data-label)] max-md:before:text-xs max-md:before:font-semibold max-md:before:uppercase max-md:before:tracking-wider max-md:before:text-muted-foreground";
+const ACTION_BUTTON_CLASS =
+  "h-7 px-2 rounded-md text-xs font-medium border border-input bg-background hover:bg-accent transition-colors";
+
 export function BudgetsTable({
   overview,
   onSaveLimit,
@@ -83,25 +96,27 @@ export function BudgetsTable({
         </p>
       ) : (
         <div className="island-shell rounded-xl overflow-hidden">
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>{m.budgets_column_category()}</TableHead>
-                <TableHead className="text-right">
+          <Table className="max-md:block">
+            <TableHeader className="max-md:sr-only">
+              <TableRow className="bg-muted/40 border-line/50 hover:bg-muted/40">
+                <TableHead className={HEAD_CLASS}>
+                  {m.budgets_column_category()}
+                </TableHead>
+                <TableHead className={`${HEAD_CLASS} text-right`}>
                   {m.budgets_column_limit()}
                 </TableHead>
-                <TableHead className="text-right">
+                <TableHead className={`${HEAD_CLASS} text-right`}>
                   {m.budgets_column_spent()}
                 </TableHead>
-                <TableHead className="text-right">
+                <TableHead className={`${HEAD_CLASS} text-right`}>
                   {m.budgets_column_left()}
                 </TableHead>
-                <TableHead className="text-right">
-                  <span className="sr-only">{m.budgets_column_actions()}</span>
+                <TableHead className={`${HEAD_CLASS} text-right`}>
+                  {m.budgets_column_actions()}
                 </TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody className="max-md:block">
               {overview.budgets.map((budget) =>
                 budget.id === editingId ? (
                   <EditRow
@@ -215,8 +230,11 @@ function BudgetRow({
   }
 
   return (
-    <TableRow data-state={isOver ? "over" : undefined}>
-      <TableCell>
+    <TableRow
+      data-state={isOver ? "over" : undefined}
+      className={ROW_CLASS}
+    >
+      <TableCell className="px-3 max-md:p-0 max-md:whitespace-normal">
         <span className="flex flex-wrap items-center gap-2">
           <CategoryCell budget={budget} />
           {isOver && (
@@ -224,65 +242,46 @@ function BudgetRow({
           )}
         </span>
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell
+        className={FIGURE_CLASS}
+        data-label={m.budgets_column_limit()}
+      >
         {formatBudgetAmount(budget.limitMinor)}
       </TableCell>
-      <TableCell className="text-right tabular-nums">
+      <TableCell
+        className={FIGURE_CLASS}
+        data-label={m.budgets_column_spent()}
+      >
         {hasFigures && budget.spentMinor !== null
           ? formatBudgetAmount(budget.spentMinor)
           : m.budgets_no_figure()}
       </TableCell>
       <TableCell
-        className={`text-right tabular-nums ${isOver ? "font-semibold text-destructive" : ""}`}
+        className={`${FIGURE_CLASS} ${isOver ? "font-semibold text-destructive" : ""}`}
+        data-label={m.budgets_column_left()}
       >
         {left}
       </TableCell>
-      <TableCell className="text-right">
+      <TableCell className="px-3 text-right max-md:p-0 max-md:pt-1">
         <span className="inline-flex gap-1">
-          <Button
-            variant="ghost"
-            size="icon-sm"
+          <button
+            type="button"
             onClick={onEdit}
             aria-label={m.budgets_edit_limit({ category: budget.categoryName })}
+            className={ACTION_BUTTON_CLASS}
           >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.8}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931z"
-              />
-            </svg>
-          </Button>
-          <Button
-            variant="ghost"
-            size="icon-sm"
+            {m.edit()}
+          </button>
+          <button
+            type="button"
             onClick={onRemove}
             aria-label={m.budgets_remove_budget({
               category: budget.categoryName,
             })}
+            className={`${ACTION_BUTTON_CLASS} hover:bg-destructive/10 hover:text-destructive hover:border-destructive/40`}
           >
-            <svg
-              aria-hidden="true"
-              className="size-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth={1.8}
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0"
-              />
-            </svg>
-          </Button>
+            {m.budgets_remove_button()}
+          </button>
         </span>
       </TableCell>
     </TableRow>
@@ -313,14 +312,17 @@ function EditRow({
   };
 
   return (
-    <TableRow>
-      <TableCell>
+    <TableRow className={ROW_CLASS}>
+      <TableCell className="px-3 max-md:p-0 max-md:whitespace-normal">
         <CategoryCell budget={budget} />
       </TableCell>
-      <TableCell colSpan={4}>
+      <TableCell
+        colSpan={4}
+        className="px-3 max-md:p-0 max-md:whitespace-normal"
+      >
         <form
           onSubmit={submit}
-          className="flex flex-wrap items-center justify-end gap-2"
+          className="flex flex-wrap items-center justify-end gap-2 max-md:justify-start"
         >
           <Label htmlFor={inputId}>{m.budgets_limit_label()}</Label>
           <Input
@@ -347,7 +349,10 @@ function EditRow({
             {m.budgets_cancel()}
           </Button>
           {error && (
-            <p role="alert" className="w-full text-right text-sm text-destructive">
+            <p
+              role="alert"
+              className="w-full text-right text-sm text-destructive max-md:text-left"
+            >
               {error}
             </p>
           )}
