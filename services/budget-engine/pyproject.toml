@@ -1,0 +1,18 @@
+[project]
+name = "budget-engine"
+version = "0.1.0"
+description = "Stateless budget engine: evaluates monthly category budgets."
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
