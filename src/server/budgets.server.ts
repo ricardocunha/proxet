@@ -1,11 +1,20 @@
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { db as defaultDb, schema, type Db } from "#/db";
 import { parseAmountToMinor } from "#/lib/money";
+import { monthStart } from "#/server/ai-usage.server";
 import { checkBudgetLimit, type BudgetLimitResult } from "#/server/billing.server";
+import {
+  buildEngineRequest,
+  evaluateBudgets,
+  type BudgetEngine,
+  type EngineResponse,
+} from "#/server/budget-engine.server";
+import { getLogger } from "#/server/logger";
 import { ownedEntityExists } from "#/server/ownership.server";
 
 //
-// Monthly category budgets: create, change the limit, delete. Server-only,
+// Monthly category budgets: create, change the limit, delete, and the
+// current month's overview (figures from the budget engine). Server-only,
 // called by budgets.functions.ts with the session's user id. Every statement
 // is scoped by user_id; a foreign id is indistinguishable from a missing one.
 
@@ -14,6 +23,10 @@ export const MAX_LIMIT_MINOR = 2_000_000_000;
 
 export interface BudgetDeps {
   db?: Db;
+  /** The budget engine; defaults to the HTTP client. */
+  engine?: BudgetEngine;
+  /** Clock for "the current month"; defaults to the real time. */
+  now?: Date;
 }
 
 export type BudgetError =
@@ -133,4 +146,94 @@ export async function deleteBudgetForUser(
     .returning({ id: schema.budgets.id });
   if (deleted.length === 0) return BUDGET_NOT_FOUND;
   return { success: true };
+}
+
+// --- Overview ------------------------------------------------------------------
+
+export interface BudgetOverviewItem {
+  id: string;
+  categoryId: string;
+  categoryName: string;
+  categoryColor: string | null;
+  limitMinor: number;
+  /** null when the engine is unavailable. */
+  spentMinor: number | null;
+  /** Negative when over. null when the engine is unavailable. */
+  remainingMinor: number | null;
+  status: "over" | "within" | null;
+}
+
+export interface BudgetsOverview {
+  /** `YYYY-MM`, the server's UTC month. */
+  month: string;
+  engineAvailable: boolean;
+  budgets: BudgetOverviewItem[];
+}
+
+/** `YYYY-MM` of the UTC calendar month containing `now`. */
+export function utcMonth(now: Date): string {
+  return monthStart(now).toISOString().slice(0, 7);
+}
+
+/**
+ * The caller's budgets for the current UTC month with spent, remaining and
+ * status from the engine. When the engine fails in any way the budgets and
+ * limits are still returned, with null figures and engineAvailable: false.
+ * A user with no budgets causes no engine call.
+ */
+export async function getBudgetsOverviewForUser(
+  userId: string,
+  deps: BudgetDeps = {},
+): Promise<BudgetsOverview> {
+  const db = deps.db ?? defaultDb;
+  const engine = deps.engine ?? ((request) => evaluateBudgets(request));
+  const month = utcMonth(deps.now ?? new Date());
+
+  const rows = await db
+    .select({
+      id: schema.budgets.id,
+      categoryId: schema.budgets.category_id,
+      categoryName: schema.categories.name,
+      categoryColor: schema.categories.color,
+      limitMinor: schema.budgets.limit_minor,
+    })
+    .from(schema.budgets)
+    .innerJoin(
+      schema.categories,
+      and(
+        eq(schema.budgets.category_id, schema.categories.id),
+        eq(schema.categories.user_id, userId),
+      ),
+    )
+    .where(eq(schema.budgets.user_id, userId))
+    .orderBy(asc(schema.budgets.created_at), asc(schema.budgets.id));
+  if (rows.length === 0) return { month, engineAvailable: true, budgets: [] };
+
+  let response: EngineResponse | null = null;
+  try {
+    const result = await engine(await buildEngineRequest(userId, month, db));
+    if (result.ok) response = result.response;
+  } catch {
+    response = null;
+  }
+  if (!response) {
+    getLogger().warn({ userId }, "budget engine unavailable");
+  }
+
+  const figures = new Map(
+    (response?.results ?? []).map((result) => [result.budget_id, result]),
+  );
+  return {
+    month,
+    engineAvailable: response !== null,
+    budgets: rows.map((row) => {
+      const result = figures.get(row.id);
+      return {
+        ...row,
+        spentMinor: result?.spent_minor ?? null,
+        remainingMinor: result?.remaining_minor ?? null,
+        status: result?.status ?? null,
+      };
+    }),
+  };
 }
