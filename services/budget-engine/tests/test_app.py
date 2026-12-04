@@ -11,3 +11,19 @@ def test_ac2_health_returns_ok():
     response = client.get("/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok"}
+
+
+def test_ac9_empty_request_returns_200_with_no_results():
+    response = client.post(
+        "/v1/evaluate",
+        json={
+            "contract_version": 1,
+            "month": "2026-12",
+            "categories": [],
+            "budgets": [],
+            "transactions": [],
+            "notified_budget_ids": [],
+        },
+    )
+    assert response.status_code == 200
+    assert response.json() == {"contract_version": 1, "month": "2026-12", "results": []}
