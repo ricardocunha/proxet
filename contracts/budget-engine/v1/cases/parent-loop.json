@@ -1,0 +1,87 @@
+{
+  "name": "A parent loop A->B->A with a tail C under A is cut at the first repeated id",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-a",
+        "parent_id": "c-b"
+      },
+      {
+        "id": "c-b",
+        "parent_id": "c-a"
+      },
+      {
+        "id": "c-c",
+        "parent_id": "c-a"
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-a",
+        "category_id": "c-a",
+        "limit_minor": 60
+      },
+      {
+        "id": "b-b",
+        "category_id": "c-b",
+        "limit_minor": 1000
+      },
+      {
+        "id": "b-c",
+        "category_id": "c-c",
+        "limit_minor": 50
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "c-a",
+        "amount_minor": -10,
+        "date": "2026-12-01"
+      },
+      {
+        "category_id": "c-b",
+        "amount_minor": -20,
+        "date": "2026-12-02"
+      },
+      {
+        "category_id": "c-c",
+        "amount_minor": -40,
+        "date": "2026-12-03"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-a",
+        "limit_minor": 60,
+        "spent_minor": 70,
+        "remaining_minor": -10,
+        "status": "over",
+        "notify": true
+      },
+      {
+        "budget_id": "b-b",
+        "limit_minor": 1000,
+        "spent_minor": 70,
+        "remaining_minor": 930,
+        "status": "within",
+        "notify": false
+      },
+      {
+        "budget_id": "b-c",
+        "limit_minor": 50,
+        "spent_minor": 40,
+        "remaining_minor": 10,
+        "status": "within",
+        "notify": false
+      }
+    ]
+  }
+}

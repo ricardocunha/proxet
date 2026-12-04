@@ -1,0 +1,43 @@
+{
+  "name": "One minor unit over the limit is over and due an email",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-fun",
+        "parent_id": null
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-fun",
+        "category_id": "c-fun",
+        "limit_minor": 5000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "c-fun",
+        "amount_minor": -5001,
+        "date": "2026-12-09"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-fun",
+        "limit_minor": 5000,
+        "spent_minor": 5001,
+        "remaining_minor": -1,
+        "status": "over",
+        "notify": true
+      }
+    ]
+  }
+}

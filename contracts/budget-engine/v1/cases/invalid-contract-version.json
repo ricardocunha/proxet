@@ -1,0 +1,65 @@
+{
+  "name": "contract_version 2 is rejected with the contract's 422 body",
+  "request": {
+    "contract_version": 2,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "6f1c0e2a-0001",
+        "parent_id": null
+      },
+      {
+        "id": "6f1c0e2a-0002",
+        "parent_id": "6f1c0e2a-0001"
+      },
+      {
+        "id": "6f1c0e2a-0003",
+        "parent_id": "6f1c0e2a-0002"
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b7d2-0001",
+        "category_id": "6f1c0e2a-0001",
+        "limit_minor": 50000
+      },
+      {
+        "id": "b7d2-0002",
+        "category_id": "6f1c0e2a-0002",
+        "limit_minor": 30000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "6f1c0e2a-0003",
+        "amount_minor": -32000,
+        "date": "2026-12-03"
+      },
+      {
+        "category_id": "6f1c0e2a-0001",
+        "amount_minor": -21000,
+        "date": "2026-12-10"
+      },
+      {
+        "category_id": "6f1c0e2a-0001",
+        "amount_minor": 5000,
+        "date": "2026-12-11"
+      },
+      {
+        "category_id": "6f1c0e2a-0002",
+        "amount_minor": -1000,
+        "date": "2026-11-30"
+      }
+    ],
+    "notified_budget_ids": [
+      "b7d2-0002"
+    ]
+  },
+  "status": 422,
+  "response": {
+    "error": {
+      "code": "invalid_request",
+      "detail": "contract_version: Input should be 1"
+    }
+  }
+}

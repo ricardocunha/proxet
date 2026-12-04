@@ -1,0 +1,45 @@
+{
+  "name": "Over, but already notified this month, so no email is due",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-food",
+        "parent_id": null
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-food",
+        "category_id": "c-food",
+        "limit_minor": 1000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "c-food",
+        "amount_minor": -1500,
+        "date": "2026-12-10"
+      }
+    ],
+    "notified_budget_ids": [
+      "b-food"
+    ]
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-food",
+        "limit_minor": 1000,
+        "spent_minor": 1500,
+        "remaining_minor": -500,
+        "status": "over",
+        "notify": false
+      }
+    ]
+  }
+}

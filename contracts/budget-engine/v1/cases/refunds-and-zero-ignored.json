@@ -1,0 +1,53 @@
+{
+  "name": "A refund and a zero-amount row do not reduce or add to spent",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-food",
+        "parent_id": null
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-food",
+        "category_id": "c-food",
+        "limit_minor": 10000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "c-food",
+        "amount_minor": -8000,
+        "date": "2026-12-05"
+      },
+      {
+        "category_id": "c-food",
+        "amount_minor": 5000,
+        "date": "2026-12-06"
+      },
+      {
+        "category_id": "c-food",
+        "amount_minor": 0,
+        "date": "2026-12-07"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-food",
+        "limit_minor": 10000,
+        "spent_minor": 8000,
+        "remaining_minor": 2000,
+        "status": "within",
+        "notify": false
+      }
+    ]
+  }
+}
