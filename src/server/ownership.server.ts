@@ -15,6 +15,7 @@ export const OWNED_TABLES = {
   receipt: schema.receipts,
   importBatch: schema.import_batches,
   budget: schema.budgets,
+  budgetNotification: schema.budget_notifications,
 } as const;
 
 export type OwnedEntity = keyof typeof OWNED_TABLES;
