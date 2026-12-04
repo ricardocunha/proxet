@@ -15,6 +15,7 @@ import { Route as TestSeedAiUsageRouteImport } from './routes/test-seed-ai-usage
 import { Route as TestRunSweepRouteImport } from './routes/test-run-sweep'
 import { Route as TestRunBudgetSweepRouteImport } from './routes/test-run-budget-sweep'
 import { Route as TestEmailsRouteImport } from './routes/test-emails'
+import { Route as TestDemoBudgetsRouteImport } from './routes/test-demo-budgets'
 import { Route as TestCreateUserRouteImport } from './routes/test-create-user'
 import { Route as TestBackdateRouteImport } from './routes/test-backdate'
 import { Route as TestAddRuleRouteImport } from './routes/test-add-rule'
@@ -40,6 +41,7 @@ import { Route as AuthedImportRouteImport } from './routes/_authed/import'
 import { Route as AuthedDashboardRouteImport } from './routes/_authed/dashboard'
 import { Route as AuthedCategorizationRouteImport } from './routes/_authed/categorization'
 import { Route as AuthedCategoriesRouteImport } from './routes/_authed/categories'
+import { Route as AuthedBudgetsRouteImport } from './routes/_authed/budgets'
 import { Route as AuthedBillingRouteImport } from './routes/_authed/billing'
 import { Route as AuthedAccountsRouteImport } from './routes/_authed/accounts'
 import { Route as AuthedReceiptsScanRouteImport } from './routes/_authed/receipts/scan'
@@ -73,6 +75,11 @@ const TestRunBudgetSweepRoute = TestRunBudgetSweepRouteImport.update({
 const TestEmailsRoute = TestEmailsRouteImport.update({
   id: '/test-emails',
   path: '/test-emails',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestDemoBudgetsRoute = TestDemoBudgetsRouteImport.update({
+  id: '/test-demo-budgets',
+  path: '/test-demo-budgets',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestCreateUserRoute = TestCreateUserRouteImport.update({
@@ -199,6 +206,11 @@ const AuthedCategoriesRoute = AuthedCategoriesRouteImport.update({
   path: '/categories',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedBudgetsRoute = AuthedBudgetsRouteImport.update({
+  id: '/budgets',
+  path: '/budgets',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const AuthedBillingRoute = AuthedBillingRouteImport.update({
   id: '/billing',
   path: '/billing',
@@ -236,6 +248,7 @@ export interface FileRoutesByFullPath {
   '/test-add-rule': typeof TestAddRuleRoute
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
+  '/test-demo-budgets': typeof TestDemoBudgetsRoute
   '/test-emails': typeof TestEmailsRoute
   '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
@@ -244,6 +257,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/accounts': typeof AuthedAccountsRoute
   '/billing': typeof AuthedBillingRoute
+  '/budgets': typeof AuthedBudgetsRoute
   '/categories': typeof AuthedCategoriesRoute
   '/categorization': typeof AuthedCategorizationRoute
   '/dashboard': typeof AuthedDashboardRoute
@@ -272,6 +286,7 @@ export interface FileRoutesByTo {
   '/test-add-rule': typeof TestAddRuleRoute
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
+  '/test-demo-budgets': typeof TestDemoBudgetsRoute
   '/test-emails': typeof TestEmailsRoute
   '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
@@ -280,6 +295,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/accounts': typeof AuthedAccountsRoute
   '/billing': typeof AuthedBillingRoute
+  '/budgets': typeof AuthedBudgetsRoute
   '/categories': typeof AuthedCategoriesRoute
   '/categorization': typeof AuthedCategorizationRoute
   '/dashboard': typeof AuthedDashboardRoute
@@ -310,6 +326,7 @@ export interface FileRoutesById {
   '/test-add-rule': typeof TestAddRuleRoute
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
+  '/test-demo-budgets': typeof TestDemoBudgetsRoute
   '/test-emails': typeof TestEmailsRoute
   '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
@@ -318,6 +335,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/_authed/accounts': typeof AuthedAccountsRoute
   '/_authed/billing': typeof AuthedBillingRoute
+  '/_authed/budgets': typeof AuthedBudgetsRoute
   '/_authed/categories': typeof AuthedCategoriesRoute
   '/_authed/categorization': typeof AuthedCategorizationRoute
   '/_authed/dashboard': typeof AuthedDashboardRoute
@@ -348,6 +366,7 @@ export interface FileRouteTypes {
     | '/test-add-rule'
     | '/test-backdate'
     | '/test-create-user'
+    | '/test-demo-budgets'
     | '/test-emails'
     | '/test-run-budget-sweep'
     | '/test-run-sweep'
@@ -356,6 +375,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/accounts'
     | '/billing'
+    | '/budgets'
     | '/categories'
     | '/categorization'
     | '/dashboard'
@@ -384,6 +404,7 @@ export interface FileRouteTypes {
     | '/test-add-rule'
     | '/test-backdate'
     | '/test-create-user'
+    | '/test-demo-budgets'
     | '/test-emails'
     | '/test-run-budget-sweep'
     | '/test-run-sweep'
@@ -392,6 +413,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/accounts'
     | '/billing'
+    | '/budgets'
     | '/categories'
     | '/categorization'
     | '/dashboard'
@@ -421,6 +443,7 @@ export interface FileRouteTypes {
     | '/test-add-rule'
     | '/test-backdate'
     | '/test-create-user'
+    | '/test-demo-budgets'
     | '/test-emails'
     | '/test-run-budget-sweep'
     | '/test-run-sweep'
@@ -429,6 +452,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/_authed/accounts'
     | '/_authed/billing'
+    | '/_authed/budgets'
     | '/_authed/categories'
     | '/_authed/categorization'
     | '/_authed/dashboard'
@@ -459,6 +483,7 @@ export interface RootRouteChildren {
   TestAddRuleRoute: typeof TestAddRuleRoute
   TestBackdateRoute: typeof TestBackdateRoute
   TestCreateUserRoute: typeof TestCreateUserRoute
+  TestDemoBudgetsRoute: typeof TestDemoBudgetsRoute
   TestEmailsRoute: typeof TestEmailsRoute
   TestRunBudgetSweepRoute: typeof TestRunBudgetSweepRoute
   TestRunSweepRoute: typeof TestRunSweepRoute
@@ -511,6 +536,13 @@ declare module '@tanstack/react-router' {
       path: '/test-emails'
       fullPath: '/test-emails'
       preLoaderRoute: typeof TestEmailsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test-demo-budgets': {
+      id: '/test-demo-budgets'
+      path: '/test-demo-budgets'
+      fullPath: '/test-demo-budgets'
+      preLoaderRoute: typeof TestDemoBudgetsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test-create-user': {
@@ -688,6 +720,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedCategoriesRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/budgets': {
+      id: '/_authed/budgets'
+      path: '/budgets'
+      fullPath: '/budgets'
+      preLoaderRoute: typeof AuthedBudgetsRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/billing': {
       id: '/_authed/billing'
       path: '/billing'
@@ -736,6 +775,7 @@ const AuthedReceiptsRouteWithChildren = AuthedReceiptsRoute._addFileChildren(
 interface AuthedRouteChildren {
   AuthedAccountsRoute: typeof AuthedAccountsRoute
   AuthedBillingRoute: typeof AuthedBillingRoute
+  AuthedBudgetsRoute: typeof AuthedBudgetsRoute
   AuthedCategoriesRoute: typeof AuthedCategoriesRoute
   AuthedCategorizationRoute: typeof AuthedCategorizationRoute
   AuthedDashboardRoute: typeof AuthedDashboardRoute
@@ -748,6 +788,7 @@ interface AuthedRouteChildren {
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedAccountsRoute: AuthedAccountsRoute,
   AuthedBillingRoute: AuthedBillingRoute,
+  AuthedBudgetsRoute: AuthedBudgetsRoute,
   AuthedCategoriesRoute: AuthedCategoriesRoute,
   AuthedCategorizationRoute: AuthedCategorizationRoute,
   AuthedDashboardRoute: AuthedDashboardRoute,
@@ -787,6 +828,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestAddRuleRoute: TestAddRuleRoute,
   TestBackdateRoute: TestBackdateRoute,
   TestCreateUserRoute: TestCreateUserRoute,
+  TestDemoBudgetsRoute: TestDemoBudgetsRoute,
   TestEmailsRoute: TestEmailsRoute,
   TestRunBudgetSweepRoute: TestRunBudgetSweepRoute,
   TestRunSweepRoute: TestRunSweepRoute,
