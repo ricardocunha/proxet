@@ -24,4 +24,4 @@ sequenceDiagram
 2. `engine.py:_rolled_up`: add each category's sum to every ancestor by following `parent_id`. The walk stops at null, at an id not in the request, or at an id already visited, so loops and a 2,000-deep chain terminate without recursion. A dangling parent acts as a root.
 3. `engine.py:evaluate`: one `BudgetResult` per budget, in request order. `spent_minor` is the rolled-up total of the budget's category (0 if none). `remaining_minor = limit_minor - spent_minor`. `status` is `over` only when spent is greater than the limit (equal is `within`). `notify` is true when over and the budget id is not in `notified_budget_ids`.
 
-Cost is O(transactions + categories with spending x depth). No timing was measured; see `docs/performance` is not present yet, "not measured yet".
+Cost is O(transactions + categories with spending x depth). Request latency is not measured yet.
