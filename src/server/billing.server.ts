@@ -18,6 +18,8 @@ export interface Entitlements {
   /** null = unlimited. */
   maxAccounts: number | null;
   scansPerMonth: number;
+  /** null = unlimited. */
+  maxBudgets: number | null;
 }
 
 /**
@@ -33,12 +35,14 @@ export function entitlementsForPlan(plan: Plan): Entitlements {
       plan,
       maxAccounts: null,
       scansPerMonth: env.billing.proScansPerMonth,
+      maxBudgets: null,
     };
   }
   return {
     plan: "free",
     maxAccounts: env.billing.freeMaxAccounts,
     scansPerMonth: env.ai.freeScansPerMonth,
+    maxBudgets: env.billing.freeMaxBudgets,
   };
 }
 
