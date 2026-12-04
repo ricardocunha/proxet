@@ -121,3 +121,32 @@ def test_ac4_positive_rows_never_count():
 
 def test_ac4_zero_amount_rows_never_count():
     assert _food_spent([row("food", 0), row("food", -300), row("food", 0)]) == 300
+
+
+# AC6: monthly window
+
+
+def _spent_in(month: str, dates: list[str]) -> int:
+    body = payload(
+        month=month,
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 100_000)],
+        transactions=[row("food", -100, date) for date in dates],
+    )
+    return run(body)["results"][0]["spent_minor"]
+
+
+def test_ac6_first_and_last_day_of_month_count():
+    assert _spent_in("2026-12", ["2026-12-01", "2026-12-31"]) == 200
+
+
+def test_ac6_neighbouring_days_do_not_count():
+    assert _spent_in("2026-12", ["2026-11-30", "2027-01-01"]) == 0
+
+
+def test_ac6_same_month_of_another_year_does_not_count():
+    assert _spent_in("2026-12", ["2025-12-15"]) == 0
+
+
+def test_ac6_leap_day_counts_in_february_2028():
+    assert _spent_in("2028-02", ["2028-02-29", "2028-03-01", "2028-01-31"]) == 100
