@@ -219,3 +219,49 @@ export function scheduleBudgetAlertCheck(
     );
   });
 }
+
+export interface SweepSummary {
+  /** Users with at least one budget that the sweep checked. */
+  users: number;
+  /** Users whose check failed (logged, then skipped). */
+  failed: number;
+  claimed: number;
+  sent: number;
+}
+
+/**
+ * The hourly retry for missed checks (engine down, send failed, a write
+ * that never triggered): checkBudgetAlerts for every user with a budget,
+ * one user at a time. One user's error is logged and the sweep moves on.
+ */
+export async function runBudgetAlertSweep(
+  deps: BudgetAlertDeps = {},
+): Promise<SweepSummary> {
+  const db = deps.db ?? defaultDb;
+  const log = deps.logger ?? getLogger();
+  const users = await db
+    .selectDistinct({ userId: schema.budgets.user_id })
+    .from(schema.budgets)
+    .orderBy(schema.budgets.user_id);
+  const summary: SweepSummary = {
+    users: users.length,
+    failed: 0,
+    claimed: 0,
+    sent: 0,
+  };
+  for (const { userId } of users) {
+    try {
+      const result = await checkBudgetAlerts(userId, deps);
+      summary.claimed += result.claimed;
+      summary.sent += result.sent;
+    } catch (error) {
+      summary.failed++;
+      log.error(
+        { errorType: errorType(error), userId },
+        "budget alert sweep: check failed",
+      );
+    }
+  }
+  log.info(summary, "budget alert sweep done");
+  return summary;
+}
