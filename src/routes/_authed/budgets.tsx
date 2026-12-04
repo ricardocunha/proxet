@@ -3,6 +3,7 @@ import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { m } from "#/paraglide/messages";
+import { getLocale } from "#/paraglide/runtime";
 import { BudgetsTable } from "#/components/budgets-table";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -46,6 +47,15 @@ function budgetErrorMessage(result: BudgetResult): string | null {
     default:
       return m.budgets_error_generic();
   }
+}
+
+/** "December 2026" for the overview's `YYYY-MM` month, in UTC. */
+function formatMonth(month: string): string {
+  const [year, monthIndex] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, monthIndex - 1, 1)).toLocaleString(
+    getLocale(),
+    { month: "long", year: "numeric", timeZone: "UTC" },
+  );
 }
 
 /** Category options as "Parent / Child", in tree order. */
@@ -155,6 +165,11 @@ function BudgetsPage() {
             <p className="text-sm text-muted-foreground mt-0.5">
               {m.budgets_subtitle()}
             </p>
+            {overview && (
+              <p className="text-sm font-medium mt-1">
+                {formatMonth(overview.month)}
+              </p>
+            )}
           </div>
           {billing && (
             <p className="text-sm text-muted-foreground tabular-nums">
