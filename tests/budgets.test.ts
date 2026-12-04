@@ -7,8 +7,16 @@ import { db, schema } from "../src/db/index.ts";
 import {
   createBudgetForUser,
   deleteBudgetForUser,
+  getBudgetsOverviewForUser,
   updateBudgetLimitForUser,
 } from "../src/server/budgets.server.ts";
+import {
+  engineRequestSchema,
+  evaluateBudgets,
+  type BudgetEngine,
+  type EngineRequest,
+  type EngineResult,
+} from "../src/server/budget-engine.server.ts";
 import { hardDeleteUser } from "../src/server/compliance.server.ts";
 
 // Budget server logic, called the way budgets.functions.ts calls it: a
@@ -329,5 +337,323 @@ describe("no race past the free limit", () => {
       ),
     ).toHaveLength(2);
     expect(await budgetRows(userA)).toHaveLength(3);
+  });
+});
+
+// --- Overview -----------------------------------------------------------------
+
+/** A fake engine that records every request and answers with `answer`. */
+function recordingEngine(
+  answer: (request: EngineRequest) => EngineResult | Promise<EngineResult>,
+) {
+  const calls: EngineRequest[] = [];
+  const engine: BudgetEngine = async (request) => {
+    calls.push(request);
+    return answer(request);
+  };
+  return { engine, calls };
+}
+
+const throwingEngine = () =>
+  recordingEngine(() => {
+    throw new Error("engine exploded");
+  });
+
+/** Seed a user with a parent and a child category, each with a budget. */
+async function seedOverviewUser(userId: string) {
+  const parentId = crypto.randomUUID();
+  const childId = crypto.randomUUID();
+  await db.insert(schema.users).values({
+    id: userId,
+    username: `${userId}-name`,
+    email: `${userId}@example.com`,
+    password_hash: "x",
+  });
+  await db.insert(schema.categories).values([
+    { id: parentId, user_id: userId, name: "Home Sweet Home", color: "#112233" },
+    {
+      id: childId,
+      user_id: userId,
+      name: "Leaky Roof Repairs",
+      color: "#445566",
+      parent_id: parentId,
+    },
+  ]);
+  const parent = await createBudgetForUser(userId, {
+    categoryId: parentId,
+    limit: "200.00",
+  });
+  const child = await createBudgetForUser(userId, {
+    categoryId: childId,
+    limit: "50.00",
+  });
+  if (!("success" in parent) || !("success" in child)) {
+    throw new Error("seed failed");
+  }
+  return {
+    parentId,
+    childId,
+    parentBudgetId: parent.data.id,
+    childBudgetId: child.data.id,
+  };
+}
+
+const DECEMBER_NOW = new Date("2026-12-31T23:30:00Z");
+
+describe("budgets overview with the engine up", () => {
+  const owner = "budgets-overview-owner";
+  const stranger = "budgets-overview-stranger";
+  const empty = "budgets-overview-empty";
+  let seeded: Awaited<ReturnType<typeof seedOverviewUser>>;
+
+  beforeAll(async () => {
+    seeded = await seedOverviewUser(owner);
+    await seedOverviewUser(stranger);
+    await db.insert(schema.users).values({
+      id: empty,
+      username: empty,
+      password_hash: "x",
+    });
+  });
+
+  afterAll(async () => {
+    for (const id of [owner, stranger, empty]) await hardDeleteUser(id);
+  });
+
+  it("joins category names, colors and limits with the engine's figures", async () => {
+    const { engine, calls } = recordingEngine((request) => ({
+      ok: true,
+      response: {
+        contract_version: 1,
+        month: request.month,
+        results: [
+          {
+            budget_id: seeded.parentBudgetId,
+            limit_minor: 20000,
+            spent_minor: 21000,
+            remaining_minor: -1000,
+            status: "over",
+            notify: true,
+          },
+          {
+            budget_id: seeded.childBudgetId,
+            limit_minor: 5000,
+            spent_minor: 3000,
+            remaining_minor: 2000,
+            status: "within",
+            notify: false,
+          },
+        ],
+      },
+    }));
+
+    const overview = await getBudgetsOverviewForUser(owner, {
+      engine,
+      now: DECEMBER_NOW,
+    });
+
+    expect(overview).toEqual({
+      month: "2026-12",
+      engineAvailable: true,
+      budgets: [
+        {
+          id: seeded.parentBudgetId,
+          categoryId: seeded.parentId,
+          categoryName: "Home Sweet Home",
+          categoryColor: "#112233",
+          limitMinor: 20000,
+          spentMinor: 21000,
+          remainingMinor: -1000,
+          status: "over",
+        },
+        {
+          id: seeded.childBudgetId,
+          categoryId: seeded.childId,
+          categoryName: "Leaky Roof Repairs",
+          categoryColor: "#445566",
+          limitMinor: 5000,
+          spentMinor: 3000,
+          remainingMinor: 2000,
+          status: "within",
+        },
+      ],
+    });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].month).toBe("2026-12");
+    expect(calls[0].budgets.map((b) => b.id)).toEqual([
+      seeded.parentBudgetId,
+      seeded.childBudgetId,
+    ]);
+  });
+
+  it("a user with no budgets gets an empty list and no engine call", async () => {
+    const { engine, calls } = throwingEngine();
+
+    const overview = await getBudgetsOverviewForUser(empty, {
+      engine,
+      now: DECEMBER_NOW,
+    });
+
+    expect(overview).toEqual({
+      month: "2026-12",
+      engineAvailable: true,
+      budgets: [],
+    });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("budgets overview with the engine down or slow", () => {
+  const owner = "budgets-down-owner";
+  let seeded: Awaited<ReturnType<typeof seedOverviewUser>>;
+
+  beforeAll(async () => {
+    seeded = await seedOverviewUser(owner);
+  });
+
+  afterAll(() => hardDeleteUser(owner));
+
+  const hangingFetch: typeof fetch = (_input, init) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () =>
+        reject(init.signal?.reason),
+      );
+    });
+
+  const engines: [string, () => BudgetEngine][] = [
+    ["an engine that throws", () => throwingEngine().engine],
+    ["an engine that is unavailable", () => async () => ({ ok: false })],
+    [
+      "the real client with a fetch that hangs past the timeout",
+      () => (request) =>
+        evaluateBudgets(request, {
+          fetch: hangingFetch,
+          baseUrl: "http://engine.test",
+          timeoutMs: 50,
+        }),
+    ],
+  ];
+
+  it.each(engines)(
+    "%s: limits are shown, figures are null, engineAvailable is false",
+    async (_name, makeEngine) => {
+      const overview = await getBudgetsOverviewForUser(owner, {
+        engine: makeEngine(),
+        now: DECEMBER_NOW,
+      });
+
+      expect(overview).toEqual({
+        month: "2026-12",
+        engineAvailable: false,
+        budgets: [
+          expect.objectContaining({
+            id: seeded.parentBudgetId,
+            limitMinor: 20000,
+            spentMinor: null,
+            remainingMinor: null,
+            status: null,
+          }),
+          expect.objectContaining({
+            id: seeded.childBudgetId,
+            limitMinor: 5000,
+            spentMinor: null,
+            remainingMinor: null,
+            status: null,
+          }),
+        ],
+      });
+    },
+  );
+
+  it("create, update and delete work without calling the engine", async () => {
+    const { engine, calls } = throwingEngine();
+    const categoryId = crypto.randomUUID();
+    await db
+      .insert(schema.categories)
+      .values({ id: categoryId, user_id: owner, name: "Fun" });
+
+    const created = await createBudgetForUser(
+      owner,
+      { categoryId, limit: "10" },
+      { engine },
+    );
+    expect(created).toMatchObject({ success: true });
+    if (!("success" in created)) return;
+    expect(
+      await updateBudgetLimitForUser(
+        owner,
+        { id: created.data.id, limit: "20" },
+        { engine },
+      ),
+    ).toMatchObject({ success: true });
+    expect(
+      await deleteBudgetForUser(owner, { id: created.data.id }, { engine }),
+    ).toEqual({ success: true });
+    expect(calls).toHaveLength(0);
+  });
+});
+
+describe("no personal identifiers in the engine request", () => {
+  const userId = "budgets-pii-user";
+  const secrets = {
+    username: "budgets-pii-user-name",
+    email: "budgets-pii-user@example.com",
+    accountId: crypto.randomUUID(),
+    accountName: "Secret Savings Account",
+    description: "Dinner at Chez Confidential",
+  };
+
+  beforeAll(async () => {
+    const { parentId, childId } = await seedOverviewUser(userId);
+    await db.insert(schema.accounts).values({
+      id: secrets.accountId,
+      user_id: userId,
+      name: secrets.accountName,
+    });
+    await db.insert(schema.transactions).values([
+      {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        account_id: secrets.accountId,
+        date: "2026-12-03",
+        amount_minor: -4200,
+        category_id: childId,
+        description: secrets.description,
+      },
+      {
+        id: crypto.randomUUID(),
+        user_id: userId,
+        account_id: secrets.accountId,
+        date: "2026-12-04",
+        amount_minor: -1000,
+        category_id: parentId,
+        description: secrets.description,
+      },
+    ]);
+  });
+
+  afterAll(() => hardDeleteUser(userId));
+
+  it("the request carries ids, amounts and dates only", async () => {
+    const { engine, calls } = recordingEngine(() => ({ ok: false }));
+
+    await getBudgetsOverviewForUser(userId, { engine, now: DECEMBER_NOW });
+
+    expect(calls).toHaveLength(1);
+    const serialized = JSON.stringify(calls[0]);
+    for (const value of [
+      userId,
+      secrets.username,
+      secrets.email,
+      secrets.accountId,
+      secrets.accountName,
+      secrets.description,
+      "Home Sweet Home",
+      "Leaky Roof Repairs",
+    ]) {
+      expect(serialized).not.toContain(value);
+    }
+    expect(calls[0].transactions).toHaveLength(2);
+    expect(engineRequestSchema.safeParse(calls[0]).error).toBe(undefined);
   });
 });
