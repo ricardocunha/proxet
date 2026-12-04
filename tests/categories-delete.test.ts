@@ -31,6 +31,15 @@ const budgetIds = {
   other: "catdel-budget-other",
 };
 
+/** One ledger row per budget, keyed like budgetIds. */
+const ledgerIds = {
+  parent: "catdel-ledger-parent",
+  child: "catdel-ledger-child",
+  grandchild: "catdel-ledger-grandchild",
+  sibling: "catdel-ledger-sibling",
+  other: "catdel-ledger-other",
+};
+
 async function seed() {
   for (const userId of [owner, other]) {
     await db.insert(schema.users).values({
@@ -97,6 +106,23 @@ async function seed() {
     { id: budgetIds.sibling, user_id: owner, category_id: ids.sibling, limit_minor: 70000 },
     { id: budgetIds.other, user_id: other, category_id: ids.otherCategory, limit_minor: 30000 },
   ]);
+  await db.insert(schema.budget_notifications).values(
+    (Object.keys(ledgerIds) as (keyof typeof ledgerIds)[]).map((key) => ({
+      id: ledgerIds[key],
+      user_id: key === "other" ? other : owner,
+      budget_id: budgetIds[key],
+      month: "2026-12",
+      outcome: "sent" as const,
+    })),
+  );
+}
+
+async function remainingLedgerIds() {
+  const rows = await db
+    .select({ id: schema.budget_notifications.id })
+    .from(schema.budget_notifications)
+    .where(inArray(schema.budget_notifications.id, Object.values(ledgerIds)));
+  return rows.map((r) => r.id).sort();
 }
 
 async function remainingBudgets() {
@@ -276,6 +302,35 @@ describe("deleteCategoryForUser: budgets", () => {
 
     expect((await remainingBudgets()).map((b) => b.id)).toEqual(
       Object.values(budgetIds).sort(),
+    );
+  });
+});
+
+describe("deleteCategoryForUser: budget notification ledger", () => {
+  it("removes the ledger rows of the deleted subtree's budgets and keeps the rest", async () => {
+    const result = await deleteCategoryForUser(owner, { id: ids.parent });
+
+    expect(result).toEqual({ success: true });
+    expect(await remainingLedgerIds()).toEqual(
+      [ledgerIds.other, ledgerIds.sibling].sort(),
+    );
+    expect((await remainingBudgets()).map((b) => b.id)).toEqual(
+      [budgetIds.other, budgetIds.sibling].sort(),
+    );
+  });
+
+  it("with a reassignment target, removes the same ledger rows", async () => {
+    const result = await deleteCategoryForUser(owner, {
+      id: ids.parent,
+      reassignToCategoryId: ids.sibling,
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(await remainingLedgerIds()).toEqual(
+      [ledgerIds.other, ledgerIds.sibling].sort(),
+    );
+    expect((await remainingBudgets()).map((b) => b.id)).toEqual(
+      [budgetIds.other, budgetIds.sibling].sort(),
     );
   });
 });
