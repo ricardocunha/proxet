@@ -6,7 +6,6 @@ from budget_engine.engine import evaluate
 from budget_engine.models import EvaluateRequest
 from tests.builders import budget, category, payload, row, run
 
-
 # AC9: results order and cardinality
 
 
