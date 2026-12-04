@@ -274,3 +274,53 @@ describe("a user with no budgets", () => {
     expect(rows).toEqual([]);
   });
 });
+
+describe("no verified recipient", () => {
+  it.each([
+    ["an unverified email", { verified: false }],
+    ["no email at all", { withEmail: false }],
+  ] as const)(
+    "a user with %s gets no email, a no_recipient row, and nothing on a later check",
+    async (_label, options) => {
+      const user = await seedUser(options);
+      const sent: unknown[] = [];
+      const sendEmail = async (message: unknown) => {
+        sent.push(message);
+      };
+      const { engine } = fakeEngine();
+
+      await checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail });
+      await checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail });
+
+      expect(sent).toEqual([]);
+      expect(getCapturedEmails(user.email)).toEqual([]);
+      const rows = await ledgerRows(user.budgetId);
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ month: "2026-12", outcome: "no_recipient" });
+    },
+  );
+});
+
+describe("send failure", () => {
+  it("leaves no ledger row so a later check retries and sends once", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine();
+    const failingSend = async () => {
+      throw new Error("mail provider down");
+    };
+
+    await expect(
+      checkBudgetAlerts(user.userId, {
+        engine,
+        now: DECEMBER,
+        sendEmail: failingSend,
+      }),
+    ).resolves.toBeDefined();
+    expect(await ledgerRows(user.budgetId)).toEqual([]);
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    expect(getCapturedEmails(user.email)).toHaveLength(1);
+    expect((await ledgerRow(user.budgetId, "2026-12"))?.outcome).toBe("sent");
+  });
+});
