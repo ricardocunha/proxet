@@ -288,4 +288,37 @@ test.describe("Budgets page", () => {
     await expect(cell(page, "Shopping", "spent")).toHaveText("40.00 PLN");
     await expect(cell(page, "Shopping", "left")).toHaveText("60.00 PLN");
   });
+
+  test("spending from last month does not count", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    const monthName = new Date().toLocaleString("en-US", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+    await expect(page.getByText(monthName, { exact: true })).toBeVisible();
+    await addBudget(page, "Health", "100");
+    await expect(cell(page, "Health", "spent")).toHaveText("0.00 PLN");
+
+    await addTransaction(page, {
+      date: previousMonthAtNoon(),
+      description: "Dentist last month",
+      amount: "80.00",
+      category: "Health",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Health", "spent")).toHaveText("0.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Pharmacy this month",
+      amount: "10.00",
+      category: "Health",
+    });
+    await page.goto("/budgets");
+    await expect(cell(page, "Health", "spent")).toHaveText("10.00 PLN");
+  });
 });
