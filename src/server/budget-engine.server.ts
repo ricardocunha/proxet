@@ -1,4 +1,6 @@
+import { and, asc, eq, gte, isNotNull, lt } from "drizzle-orm";
 import { z } from "zod";
+import { db as defaultDb, schema } from "#/db";
 import { env } from "#/server/env";
 
 //
@@ -135,4 +137,71 @@ export async function evaluateBudgets(
   } catch {
     return { ok: false };
   }
+}
+
+// --- Request builder ---------------------------------------------------------
+
+type Db = typeof defaultDb;
+
+/** First day of the month after `month` (`YYYY-MM`), as `YYYY-MM-DD`. */
+function nextMonthStart(month: string): string {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const next = new Date(Date.UTC(year, monthNumber, 1));
+  return next.toISOString().slice(0, 10);
+}
+
+/**
+ * Build the contract v1 request for one user and one month (`YYYY-MM`): all
+ * of the user's categories, all of the user's budgets (oldest first), and the
+ * user's categorized transactions dated inside the month, signed and not
+ * filtered by sign. Only ids, amounts and dates leave the app: no names,
+ * descriptions, accounts or user ids. Every query filters by user_id.
+ */
+export async function buildEngineRequest(
+  userId: string,
+  month: string,
+  db: Db = defaultDb,
+): Promise<EngineRequest> {
+  const categories = await db
+    .select({
+      id: schema.categories.id,
+      parent_id: schema.categories.parent_id,
+    })
+    .from(schema.categories)
+    .where(eq(schema.categories.user_id, userId))
+    .orderBy(asc(schema.categories.id));
+  const budgets = await db
+    .select({
+      id: schema.budgets.id,
+      category_id: schema.budgets.category_id,
+      limit_minor: schema.budgets.limit_minor,
+    })
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId))
+    .orderBy(asc(schema.budgets.created_at), asc(schema.budgets.id));
+  const transactions = await db
+    .select({
+      category_id: schema.transactions.category_id,
+      amount_minor: schema.transactions.amount_minor,
+      date: schema.transactions.date,
+    })
+    .from(schema.transactions)
+    .where(
+      and(
+        eq(schema.transactions.user_id, userId),
+        isNotNull(schema.transactions.category_id),
+        gte(schema.transactions.date, `${month}-01`),
+        lt(schema.transactions.date, nextMonthStart(month)),
+      ),
+    )
+    .orderBy(asc(schema.transactions.date), asc(schema.transactions.id));
+
+  return {
+    contract_version: ENGINE_CONTRACT_VERSION,
+    month,
+    categories,
+    budgets,
+    transactions,
+    notified_budget_ids: [],
+  };
 }
