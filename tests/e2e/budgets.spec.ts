@@ -93,4 +93,25 @@ test.describe("Budgets page", () => {
       }),
     ).toHaveCount(1);
   });
+
+  test("rejects an invalid limit", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+
+    for (const limit of ["abc", "0", "-5"]) {
+      await addBudget(page, "Groceries", limit);
+      await expect(page.getByRole("alert")).toHaveText(
+        "Enter a monthly limit between 0.01 and 20000000.00.",
+      );
+    }
+    await expect(page.getByRole("table")).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "No budgets yet. Add one to set a monthly limit for a category.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("0 of 3 budgets")).toBeVisible();
+  });
 });
