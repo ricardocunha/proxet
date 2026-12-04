@@ -1,10 +1,13 @@
 // @vitest-environment node
 // Required: TanStack Start's import protection mocks server modules in jsdom (client) environment.
 
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { and, eq } from "drizzle-orm";
 import { db, schema } from "../src/db/index.ts";
-import { checkBudgetAlerts } from "../src/server/budget-alerts.server.ts";
+import {
+  checkBudgetAlerts,
+  scheduleBudgetAlertCheck,
+} from "../src/server/budget-alerts.server.ts";
 import type {
   BudgetEngine,
   EngineRequest,
@@ -424,6 +427,74 @@ describe("logging", () => {
       for (const needle of forbidden) {
         expect.soft(line).not.toContain(needle);
       }
+    }
+  });
+});
+
+describe("scheduling from a write", () => {
+  it("returns undefined at once and the email arrives after the engine answers", async () => {
+    const user = await seedUser();
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { engine: answering } = fakeEngine();
+    const gatedEngine: BudgetEngine = async (request) => {
+      await released;
+      return answering(request);
+    };
+
+    const returned = scheduleBudgetAlertCheck(user.userId, {
+      engine: gatedEngine,
+      now: DECEMBER,
+    });
+
+    expect(returned).toBeUndefined();
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    release();
+    await vi.waitFor(() => {
+      expect(getCapturedEmails(user.email)).toHaveLength(1);
+    });
+  });
+
+  it("a failing check never becomes an unhandled rejection and is logged", async () => {
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    process.on("unhandledRejection", onUnhandled);
+    const errors: unknown[][] = [];
+    const logger = {
+      info: () => {},
+      warn: () => {},
+      error: (...args: unknown[]) => {
+        errors.push(args);
+      },
+    };
+    const brokenDb = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error("database is gone");
+        },
+      },
+    ) as typeof db;
+
+    try {
+      expect(
+        scheduleBudgetAlertCheck("alerts-broken-db-user", {
+          db: brokenDb,
+          engine: fakeEngine().engine,
+          logger,
+        }),
+      ).toBeUndefined();
+      await vi.waitFor(() => {
+        expect(errors).toHaveLength(1);
+      });
+      // Give a stray rejection a macrotask to surface.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(unhandled).toEqual([]);
+      expect(JSON.stringify(errors[0])).toContain("alerts-broken-db-user");
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
     }
   });
 });
