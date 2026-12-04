@@ -30,6 +30,14 @@ free-plan budget limit. If the engine is down, the budgets overview shows
 limits without spent figures.
 
 `pnpm run check` runs typecheck, lint, unit tests and E2E tests together.
+The E2E step starts its own budget engine on 127.0.0.1:8001 and the app on
+port 3000, so stop a local `pnpm run engine` and `pnpm run dev` first.
+
+The Budgets page is at `/budgets` (sidebar entry after Categories). To see it
+with data, start the app with `TEST_MODE=1` and open `/test-demo-budgets`: it
+signs you in as a fresh demo user with budgets, one of them over, and
+redirects to `/budgets`. The over-budget email is at
+`/test-emails?to=<demo user>@example.com`.
 Project conventions are documented in [CLAUDE.md](CLAUDE.md) (identical to
 [AGENTS.md](AGENTS.md)).
 
