@@ -47,6 +47,14 @@ export async function checkBudgetAlerts(
     engineAvailable: true,
   };
 
+  // Most writes are by users with no budgets: no engine call for them.
+  const [anyBudget] = await db
+    .select({ id: schema.budgets.id })
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId))
+    .limit(1);
+  if (!anyBudget) return summary;
+
   // The engine leaves out budgets already handled this month, whatever the
   // outcome; the conflict-guarded claim below is still the real guard.
   const handled = await db
