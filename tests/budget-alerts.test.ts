@@ -236,3 +236,41 @@ describe("at most one email per budget per month", () => {
     expect(await ledgerRows(user.budgetId)).toHaveLength(1);
   });
 });
+
+describe("monthly reset", () => {
+  it("a December email does not block a January email for the same budget", async () => {
+    const user = await seedUser();
+    const { engine, calls } = fakeEngine();
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+    await checkBudgetAlerts(user.userId, {
+      engine,
+      now: new Date("2027-01-03T08:00:00Z"),
+    });
+
+    expect(getCapturedEmails(user.email)).toHaveLength(2);
+    expect((await ledgerRow(user.budgetId, "2026-12"))?.outcome).toBe("sent");
+    expect((await ledgerRow(user.budgetId, "2027-01"))?.outcome).toBe("sent");
+    expect(calls[1].month).toBe("2027-01");
+    expect(calls[1].notified_budget_ids).not.toContain(user.budgetId);
+  });
+});
+
+describe("a user with no budgets", () => {
+  it("resolves without calling the engine, sending or recording anything", async () => {
+    const user = await seedUser({ withBudget: false });
+    const { engine, calls } = fakeEngine();
+
+    await expect(
+      checkBudgetAlerts(user.userId, { engine, now: DECEMBER }),
+    ).resolves.toBeDefined();
+
+    expect(calls).toHaveLength(0);
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    const rows = await db
+      .select()
+      .from(schema.budget_notifications)
+      .where(eq(schema.budget_notifications.user_id, user.userId));
+    expect(rows).toEqual([]);
+  });
+});
