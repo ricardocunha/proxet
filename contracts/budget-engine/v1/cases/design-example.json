@@ -1,0 +1,81 @@
+{
+  "name": "Section 3 example from docs/design/budgets.md",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "6f1c0e2a-0001",
+        "parent_id": null
+      },
+      {
+        "id": "6f1c0e2a-0002",
+        "parent_id": "6f1c0e2a-0001"
+      },
+      {
+        "id": "6f1c0e2a-0003",
+        "parent_id": "6f1c0e2a-0002"
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b7d2-0001",
+        "category_id": "6f1c0e2a-0001",
+        "limit_minor": 50000
+      },
+      {
+        "id": "b7d2-0002",
+        "category_id": "6f1c0e2a-0002",
+        "limit_minor": 30000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "6f1c0e2a-0003",
+        "amount_minor": -32000,
+        "date": "2026-12-03"
+      },
+      {
+        "category_id": "6f1c0e2a-0001",
+        "amount_minor": -21000,
+        "date": "2026-12-10"
+      },
+      {
+        "category_id": "6f1c0e2a-0001",
+        "amount_minor": 5000,
+        "date": "2026-12-11"
+      },
+      {
+        "category_id": "6f1c0e2a-0002",
+        "amount_minor": -1000,
+        "date": "2026-11-30"
+      }
+    ],
+    "notified_budget_ids": [
+      "b7d2-0002"
+    ]
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b7d2-0001",
+        "limit_minor": 50000,
+        "spent_minor": 53000,
+        "remaining_minor": -3000,
+        "status": "over",
+        "notify": true
+      },
+      {
+        "budget_id": "b7d2-0002",
+        "limit_minor": 30000,
+        "spent_minor": 32000,
+        "remaining_minor": -2000,
+        "status": "over",
+        "notify": false
+      }
+    ]
+  }
+}

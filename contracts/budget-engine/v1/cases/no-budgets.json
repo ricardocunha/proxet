@@ -1,0 +1,28 @@
+{
+  "name": "No budgets gives no results",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-food",
+        "parent_id": null
+      }
+    ],
+    "budgets": [],
+    "transactions": [
+      {
+        "category_id": "c-food",
+        "amount_minor": -700,
+        "date": "2026-12-03"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": []
+  }
+}

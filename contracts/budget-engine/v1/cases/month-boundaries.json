@@ -1,0 +1,58 @@
+{
+  "name": "First and last day of the month count; the neighbouring days do not",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-food",
+        "parent_id": null
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-food",
+        "category_id": "c-food",
+        "limit_minor": 1000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": "c-food",
+        "amount_minor": -100,
+        "date": "2026-12-01"
+      },
+      {
+        "category_id": "c-food",
+        "amount_minor": -200,
+        "date": "2026-12-31"
+      },
+      {
+        "category_id": "c-food",
+        "amount_minor": -400,
+        "date": "2026-11-30"
+      },
+      {
+        "category_id": "c-food",
+        "amount_minor": -800,
+        "date": "2027-01-01"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-food",
+        "limit_minor": 1000,
+        "spent_minor": 300,
+        "remaining_minor": 700,
+        "status": "within",
+        "notify": false
+      }
+    ]
+  }
+}

@@ -20,6 +20,11 @@ No `.env` is needed for local development: the database is an embedded
 PGlite instance under `./data/pg`. See `.env.example` for optional settings
 (set `AI_FAKE=1` if you don't want to configure an AI provider).
 
+The budget engine (Python 3.12, needs [uv](https://docs.astral.sh/uv/)) is a
+separate service: `pnpm run engine` serves it on 127.0.0.1:8001 (`--port`,
+`--host` to override) and `pnpm run test:py` runs its checks. See
+[docs/architecture/budget-engine.md](docs/architecture/budget-engine.md).
+
 `pnpm run check` runs typecheck, lint, unit tests and E2E tests together.
 Project conventions are documented in [CLAUDE.md](CLAUDE.md) (identical to
 [AGENTS.md](AGENTS.md)).

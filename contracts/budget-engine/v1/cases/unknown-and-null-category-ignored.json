@@ -1,0 +1,53 @@
+{
+  "name": "Rows with a null or unknown category add nothing",
+  "request": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "categories": [
+      {
+        "id": "c-travel",
+        "parent_id": null
+      }
+    ],
+    "budgets": [
+      {
+        "id": "b-travel",
+        "category_id": "c-travel",
+        "limit_minor": 3000
+      }
+    ],
+    "transactions": [
+      {
+        "category_id": null,
+        "amount_minor": -1000,
+        "date": "2026-12-03"
+      },
+      {
+        "category_id": "c-deleted",
+        "amount_minor": -2000,
+        "date": "2026-12-03"
+      },
+      {
+        "category_id": "c-travel",
+        "amount_minor": -500,
+        "date": "2026-12-03"
+      }
+    ],
+    "notified_budget_ids": []
+  },
+  "status": 200,
+  "response": {
+    "contract_version": 1,
+    "month": "2026-12",
+    "results": [
+      {
+        "budget_id": "b-travel",
+        "limit_minor": 3000,
+        "spent_minor": 500,
+        "remaining_minor": 2500,
+        "status": "within",
+        "notify": false
+      }
+    ]
+  }
+}
