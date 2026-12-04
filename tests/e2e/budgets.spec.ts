@@ -114,4 +114,46 @@ test.describe("Budgets page", () => {
     ).toBeVisible();
     await expect(page.getByText("0 of 3 budgets")).toBeVisible();
   });
+
+  test("changes a limit and removes a budget", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await addBudget(page, "Groceries", "250");
+    await expect(cell(page, "Groceries", "limit")).toHaveText("250.00 PLN");
+
+    await page.getByRole("button", { name: "Edit limit for Groceries" }).click();
+    const row = budgetRow(page, "Groceries");
+    await row.getByLabel("Monthly limit").fill("400");
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(cell(page, "Groceries", "limit")).toHaveText("400.00 PLN");
+    await expect(cell(page, "Groceries", "left")).toHaveText("400.00 PLN");
+
+    await page.reload();
+    await expect(cell(page, "Groceries", "limit")).toHaveText("400.00 PLN");
+    await expect(cell(page, "Groceries", "left")).toHaveText("400.00 PLN");
+
+    await page
+      .getByRole("button", { name: "Remove budget for Groceries" })
+      .click();
+    const dialog = page.getByRole("alertdialog", { name: "Remove budget" });
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(budgetRow(page, "Groceries")).toHaveCount(0);
+    await expect(
+      page.getByText(
+        "No budgets yet. Add one to set a monthly limit for a category.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("0 of 3 budgets")).toBeVisible();
+
+    await page.reload();
+    await expect(
+      page.getByText(
+        "No budgets yet. Add one to set a monthly limit for a category.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("0 of 3 budgets")).toBeVisible();
+  });
 });
