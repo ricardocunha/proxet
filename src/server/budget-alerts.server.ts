@@ -202,3 +202,20 @@ async function overBudgetEmail(
     }),
   };
 }
+
+/**
+ * Fire-and-forget check for a write's trigger site: call it after the write
+ * has committed, on the success path, and do not await it. It returns at
+ * once; any failure is logged with the user id and never reaches the caller.
+ */
+export function scheduleBudgetAlertCheck(
+  userId: string,
+  deps: BudgetAlertDeps = {},
+): void {
+  void checkBudgetAlerts(userId, deps).catch((error: unknown) => {
+    (deps.logger ?? getLogger()).error(
+      { errorType: errorType(error), userId },
+      "budget alert check failed",
+    );
+  });
+}
