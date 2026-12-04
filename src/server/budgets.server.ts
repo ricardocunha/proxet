@@ -60,30 +60,40 @@ export async function createBudgetForUser(
   const db = deps.db ?? defaultDb;
   const limitMinor = parseLimit(input.limit);
   if (limitMinor === null) return INVALID_LIMIT;
-  if (!(await ownedEntityExists("category", userId, input.categoryId, db))) {
-    return CATEGORY_NOT_FOUND;
-  }
-  const gate = await checkBudgetLimit(userId, db);
-  if (!gate.allowed) {
-    return { code: gate.code, limit: gate.limit, error: gate.error };
-  }
-  const inserted = await db
-    .insert(schema.budgets)
-    .values({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      category_id: input.categoryId,
-      limit_minor: limitMinor,
-    })
-    .onConflictDoNothing({
-      target: [schema.budgets.user_id, schema.budgets.category_id],
-    })
-    .returning({ id: schema.budgets.id });
-  if (inserted.length === 0) return BUDGET_EXISTS;
-  return {
-    success: true,
-    data: { id: inserted[0].id, categoryId: input.categoryId, limitMinor },
-  };
+  // Count and insert in one transaction, after locking the user's row:
+  // parallel creates queue on the lock, so they cannot all see the same
+  // count and pass the plan limit together (design section 7).
+  return db.transaction(async (tx) => {
+    await tx
+      .select({ id: schema.users.id })
+      .from(schema.users)
+      .where(eq(schema.users.id, userId))
+      .for("update");
+    if (!(await ownedEntityExists("category", userId, input.categoryId, tx))) {
+      return CATEGORY_NOT_FOUND;
+    }
+    const gate = await checkBudgetLimit(userId, tx);
+    if (!gate.allowed) {
+      return { code: gate.code, limit: gate.limit, error: gate.error };
+    }
+    const inserted = await tx
+      .insert(schema.budgets)
+      .values({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        category_id: input.categoryId,
+        limit_minor: limitMinor,
+      })
+      .onConflictDoNothing({
+        target: [schema.budgets.user_id, schema.budgets.category_id],
+      })
+      .returning({ id: schema.budgets.id });
+    if (inserted.length === 0) return BUDGET_EXISTS;
+    return {
+      success: true as const,
+      data: { id: inserted[0].id, categoryId: input.categoryId, limitMinor },
+    };
+  });
 }
 
 export async function updateBudgetLimitForUser(
