@@ -1,10 +1,14 @@
 """Packaging, scripts, CI and ignore rules for the budget engine."""
 
+import json
 import re
+import subprocess
 import sys
 import tomllib
 
-from tests.paths import SERVICE_DIR
+import pytest
+
+from tests.paths import REPO_ROOT, SERVICE_DIR
 
 
 def _requirement_names(requirements: list[str]) -> set[str]:
@@ -43,3 +47,54 @@ def test_ac1_lockfile_is_present():
 
 def test_ac1_runs_on_python_312():
     assert sys.version_info[:2] == (3, 12)
+
+
+# AC19: scripts and CI wiring
+
+BASE_CHECK = "pnpm run typecheck && pnpm run lint && pnpm run test && pnpm run test:e2e"
+
+
+def _scripts() -> dict[str, str]:
+    return json.loads((REPO_ROOT / "package.json").read_text())["scripts"]
+
+
+def test_ac19_test_py_script_chains_ruff_format_and_pytest_from_the_service():
+    assert _scripts()["test:py"] == (
+        "cd services/budget-engine && uv run ruff check . && uv run ruff format --check . "
+        "&& uv run pytest -q"
+    )
+
+
+def test_ac19_check_script_is_unchanged():
+    assert _scripts()["check"] == BASE_CHECK
+
+
+def _check_job_section() -> str:
+    text = (REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    start = text.index("\n  check:\n")
+    end = text.index("\n  docker:\n")
+    return text[start:end]
+
+
+def test_ac19_ci_check_job_installs_uv_pinned_to_a_major_version():
+    assert re.search(r"uses: astral-sh/setup-uv@v\d+\s*$", _check_job_section(), re.MULTILINE)
+
+
+def test_ac19_ci_check_job_runs_test_py():
+    assert "run: pnpm run test:py" in _check_job_section()
+
+
+# AC20: ignore rules
+
+IGNORED = [".venv", ".pytest_cache", ".ruff_cache", ".hypothesis"]
+
+
+@pytest.mark.parametrize("directory", IGNORED)
+def test_ac20_root_gitignore_ignores_python_tool_output(directory):
+    path = f"services/budget-engine/{directory}/x"
+    assert subprocess.run(["git", "check-ignore", "-q", path], cwd=REPO_ROOT).returncode == 0
+    # The tools write their own .gitignore inside these directories; require the root rule.
+    verbose = subprocess.run(
+        ["git", "check-ignore", "-v", path], cwd=REPO_ROOT, capture_output=True, text=True
+    )
+    assert verbose.stdout.split(":", 1)[0] == ".gitignore"
