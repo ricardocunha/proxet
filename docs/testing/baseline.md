@@ -557,8 +557,8 @@ Counts after the Budgets page job, from `bash factory/checks.sh` in the job work
 
 | Step | Passed | Notes |
 | --- | --- | --- |
-| `vitest run` | 335 | 332 + 3 new in `tests/unit/budgets-table.test.tsx` |
-| `playwright test` | 163 | 150 + 13 new in `tests/e2e/budgets.spec.ts` |
+| `vitest run` | 336 | 332 + 4 new in `tests/unit/budgets-table.test.tsx` |
+| `playwright test` | 165 | 150 + 15 new in `tests/e2e/budgets.spec.ts` |
 | engine `pytest` | 137 | |
 
 The gate runs `pnpm run check` with `TZ=UTC`, which avoids the time-zone failure described above. One gate run hit a timeout in `tests/e2e/import-rules.spec.ts:213` ("deleting a rule does not retroactively recategorize"); the rerun passed.
