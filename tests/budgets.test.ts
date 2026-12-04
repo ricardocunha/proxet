@@ -58,6 +58,9 @@ beforeAll(async () => {
 
 afterEach(async () => {
   await db
+    .delete(schema.budget_notifications)
+    .where(inArray(schema.budget_notifications.user_id, [userA, userB]));
+  await db
     .delete(schema.budgets)
     .where(inArray(schema.budgets.user_id, [userA, userB]));
   await db
@@ -245,6 +248,50 @@ describe("owner scoping", () => {
       success: true,
     });
     expect(await budgetRows(userA)).toEqual([]);
+  });
+
+  // Job 004 security review, round 2: budget_notifications references
+  // budgets, so a budget with ledger rows must still be deletable.
+  async function seedLedger(budgetId: string) {
+    const rows = [
+      { month: "2026-10", outcome: "sent" as const },
+      { month: "2026-11", outcome: "no_recipient" as const },
+      { month: "2026-12", outcome: "suppressed" as const },
+    ].map((r) => ({
+      id: crypto.randomUUID(),
+      user_id: userA,
+      budget_id: budgetId,
+      ...r,
+    }));
+    await db.insert(schema.budget_notifications).values(rows);
+    return rows;
+  }
+  const ledgerRows = (budgetId: string) =>
+    db
+      .select()
+      .from(schema.budget_notifications)
+      .where(eq(schema.budget_notifications.budget_id, budgetId));
+
+  it("the owner's delete removes a budget with ledger rows and its ledger rows", async () => {
+    const before = await aBudget();
+    await seedLedger(before.id);
+
+    expect(await deleteBudgetForUser(userA, { id: before.id })).toEqual({
+      success: true,
+    });
+    expect(await budgetRows(userA)).toEqual([]);
+    expect(await ledgerRows(before.id)).toEqual([]);
+  });
+
+  it("deleting another user's budget with ledger rows keeps the budget and its ledger rows", async () => {
+    const before = await aBudget();
+    const seeded = await seedLedger(before.id);
+
+    expect(await deleteBudgetForUser(userB, { id: before.id })).toMatchObject({
+      error: expect.any(String),
+    });
+    expect(await budgetRows(userA)).toEqual([before]);
+    expect(await ledgerRows(before.id)).toHaveLength(seeded.length);
   });
 });
 
