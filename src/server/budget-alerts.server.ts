@@ -47,7 +47,21 @@ export async function checkBudgetAlerts(
     engineAvailable: true,
   };
 
-  const request = await buildEngineRequest(userId, month, db);
+  // The engine leaves out budgets already handled this month, whatever the
+  // outcome; the conflict-guarded claim below is still the real guard.
+  const handled = await db
+    .select({ budgetId: schema.budget_notifications.budget_id })
+    .from(schema.budget_notifications)
+    .where(
+      and(
+        eq(schema.budget_notifications.user_id, userId),
+        eq(schema.budget_notifications.month, month),
+      ),
+    );
+  const request = {
+    ...(await buildEngineRequest(userId, month, db)),
+    notified_budget_ids: handled.map((row) => row.budgetId),
+  };
   const result = await engine(request);
   if (!result.ok) return { ...summary, engineAvailable: false };
   const response: EngineResponse = result.response;
