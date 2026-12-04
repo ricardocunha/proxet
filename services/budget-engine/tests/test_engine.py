@@ -205,3 +205,33 @@ def test_ac5_parent_and_child_both_over_with_their_own_figures():
         "status": "over",
         "notify": True,
     }
+
+
+# AC8: notify
+
+
+def _notify(spent: int, notified: list[str]) -> bool:
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 1_000)],
+        transactions=[row("food", -spent)],
+        notified_budget_ids=notified,
+    )
+    return run(body)["results"][0]["notify"]
+
+
+def test_ac8_over_and_not_notified_notifies():
+    assert _notify(1_001, []) is True
+
+
+def test_ac8_over_and_already_notified_does_not_notify():
+    assert _notify(1_001, ["b-1"]) is False
+
+
+def test_ac8_within_and_not_notified_does_not_notify():
+    assert _notify(1_000, []) is False
+
+
+def test_ac8_unrelated_notified_id_changes_nothing():
+    assert _notify(1_001, ["some-other-budget"]) is True
+    assert _notify(500, ["some-other-budget"]) is False
