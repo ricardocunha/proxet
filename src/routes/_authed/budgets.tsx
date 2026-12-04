@@ -36,7 +36,16 @@ type BudgetResult =
 /** Map a result code to page text; the server's English text is never shown. */
 function budgetErrorMessage(result: BudgetResult): string | null {
   if ("success" in result) return null;
-  return m.budgets_error_generic();
+  switch (result.code) {
+    case "invalid_limit":
+      return m.budgets_error_invalid_limit();
+    case "not_found":
+      return m.budgets_error_not_found();
+    case "budget_exists":
+      return m.budgets_error_exists();
+    default:
+      return m.budgets_error_generic();
+  }
 }
 
 /** Category options as "Parent / Child", in tree order. */
