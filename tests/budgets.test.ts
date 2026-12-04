@@ -239,3 +239,67 @@ describe("owner scoping", () => {
     expect(await budgetRows(userA)).toEqual([]);
   });
 });
+
+describe("free-plan budget limit", () => {
+  const setPlan = (userId: string, plan: "free" | "pro", status: string) =>
+    db
+      .insert(schema.subscriptions)
+      .values({ user_id: userId, plan, status })
+      .onConflictDoUpdate({
+        target: schema.subscriptions.user_id,
+        set: { plan, status },
+      });
+
+  async function createMany(userId: string, count: number) {
+    const results = [];
+    for (let i = 0; i < count; i++) {
+      results.push(
+        await createBudgetForUser(userId, {
+          categoryId: freshCategory(userId),
+          limit: "100",
+        }),
+      );
+    }
+    return results;
+  }
+
+  it("a free user with 3 budgets is blocked on the 4th and nothing is written", async () => {
+    const firstThree = await createMany(userA, 3);
+    expect(firstThree.every((r) => "success" in r)).toBe(true);
+
+    const fourth = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit: "100",
+    });
+
+    expect(fourth).toMatchObject({
+      code: "budget_limit_reached",
+      limit: 3,
+      error: expect.any(String),
+    });
+    expect(await budgetRows(userA)).toHaveLength(3);
+  });
+
+  it("a pro user can create a 4th and a 5th budget", async () => {
+    await setPlan(userA, "pro", "active");
+
+    const results = await createMany(userA, 5);
+
+    expect(results.every((r) => "success" in r)).toBe(true);
+    expect(await budgetRows(userA)).toHaveLength(5);
+  });
+
+  it("after a downgrade, existing budgets stay and the next create is blocked", async () => {
+    await setPlan(userA, "pro", "active");
+    await createMany(userA, 4);
+
+    await setPlan(userA, "free", "canceled");
+    const next = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit: "100",
+    });
+
+    expect(next).toMatchObject({ code: "budget_limit_reached", limit: 3 });
+    expect(await budgetRows(userA)).toHaveLength(4);
+  });
+});
