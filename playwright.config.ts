@@ -32,29 +32,43 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  webServer: {
-    // Production-built nitro server. `vite preview` doesn't run SSR for
-    // TanStack Start, so E2E builds the app and runs the real prod server
-    // — the same code path real users hit.
-    command: "pnpm run preview",
-    url: "http://127.0.0.1:3000",
-    env: {
-      // Build needs NODE_ENV=production so React Compiler emits prod JSX;
-      // the runtime checks TEST_MODE=1 to switch the DB to in-memory PGlite
-      // and enable the test-only endpoints. Decoupled so the prod bundle is
-      // the real one users hit.
-      TEST_MODE: "1",
-      HOST: "127.0.0.1",
-      PORT: "3000",
-      AI_FAKE: "1",
-      AI_API_KEY: "test-key",
-      // Email links inside captured test emails must point at the same
-      // origin the browser drives.
-      APP_BASE_URL: "http://127.0.0.1:3000",
+  webServer: [
+    {
+      // Production-built nitro server. `vite preview` doesn't run SSR for
+      // TanStack Start, so E2E builds the app and runs the real prod server
+      // — the same code path real users hit.
+      command: "pnpm run preview",
+      url: "http://127.0.0.1:3000",
+      env: {
+        // Build needs NODE_ENV=production so React Compiler emits prod JSX;
+        // the runtime checks TEST_MODE=1 to switch the DB to in-memory PGlite
+        // and enable the test-only endpoints. Decoupled so the prod bundle is
+        // the real one users hit.
+        TEST_MODE: "1",
+        HOST: "127.0.0.1",
+        PORT: "3000",
+        AI_FAKE: "1",
+        AI_API_KEY: "test-key",
+        // Email links inside captured test emails must point at the same
+        // origin the browser drives.
+        APP_BASE_URL: "http://127.0.0.1:3000",
+        // The budget engine started by the second entry below (ADR 0001).
+        BUDGET_ENGINE_URL: "http://127.0.0.1:8001",
+      },
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 180_000,
+      reuseExistingServer: false, // We don't want to reuse existing server to avoid writing to the live database! Agents: ask the user to close the server if it's open.
     },
-    stdout: "pipe",
-    stderr: "pipe",
-    timeout: 180_000,
-    reuseExistingServer: false, // We don't want to reuse existing server to avoid writing to the live database! Agents: ask the user to close the server if it's open.
-  },
+    {
+      // The Python budget engine (ADR 0001): a separate, stateless process
+      // the app calls for budget figures. Port 8001 must be free.
+      command: "pnpm run engine",
+      url: "http://127.0.0.1:8001/health",
+      stdout: "pipe",
+      stderr: "pipe",
+      timeout: 120_000,
+      reuseExistingServer: false,
+    },
+  ],
 });
