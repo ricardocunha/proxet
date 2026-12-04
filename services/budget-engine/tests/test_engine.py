@@ -97,3 +97,27 @@ def test_ac7_remaining_is_limit_minus_spent():
         2_000,
         5_500,
     )
+
+
+# AC4: only spending counts
+
+
+def _food_spent(transactions: list[dict]) -> int:
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 100_000)],
+        transactions=transactions,
+    )
+    return run(body)["results"][0]["spent_minor"]
+
+
+def test_ac4_refund_next_to_expense_is_ignored():
+    assert _food_spent([row("food", -8_000), row("food", 5_000)]) == 8_000
+
+
+def test_ac4_positive_rows_never_count():
+    assert _food_spent([row("food", 5_000), row("food", 1)]) == 0
+
+
+def test_ac4_zero_amount_rows_never_count():
+    assert _food_spent([row("food", 0), row("food", -300), row("food", 0)]) == 300
