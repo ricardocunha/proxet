@@ -4,7 +4,7 @@ import copy
 
 from budget_engine.engine import evaluate
 from budget_engine.models import EvaluateRequest
-from tests.builders import budget, category, payload, row, run
+from tests.builders import budget, category, payload, results_by_id, row, run
 from tests.design_example import design_example
 
 # AC9: results order and cardinality
@@ -150,3 +150,58 @@ def test_ac6_same_month_of_another_year_does_not_count():
 
 def test_ac6_leap_day_counts_in_february_2028():
     assert _spent_in("2028-02", ["2028-02-29", "2028-03-01", "2028-01-31"]) == 100
+
+
+# AC5: subtree rollup
+
+THREE_LEVELS = [category("root"), category("child", "root"), category("grandchild", "child")]
+ONE_BUDGET_PER_LEVEL = [
+    budget("b-root", "root", 100_000),
+    budget("b-child", "child", 100_000),
+    budget("b-grandchild", "grandchild", 100_000),
+]
+
+
+def test_ac5_grandchild_expense_counts_at_every_level():
+    body = payload(
+        categories=THREE_LEVELS,
+        budgets=ONE_BUDGET_PER_LEVEL,
+        transactions=[row("grandchild", -700)],
+    )
+    spent = {k: v["spent_minor"] for k, v in results_by_id(body).items()}
+    assert spent == {"b-root": 700, "b-child": 700, "b-grandchild": 700}
+
+
+def test_ac5_root_expense_does_not_count_toward_descendants():
+    body = payload(
+        categories=THREE_LEVELS,
+        budgets=ONE_BUDGET_PER_LEVEL,
+        transactions=[row("root", -900)],
+    )
+    spent = {k: v["spent_minor"] for k, v in results_by_id(body).items()}
+    assert spent == {"b-root": 900, "b-child": 0, "b-grandchild": 0}
+
+
+def test_ac5_parent_and_child_both_over_with_their_own_figures():
+    body = payload(
+        categories=THREE_LEVELS,
+        budgets=[budget("b-root", "root", 1_000), budget("b-child", "child", 400)],
+        transactions=[row("child", -500), row("root", -600)],
+    )
+    results = results_by_id(body)
+    assert results["b-root"] == {
+        "budget_id": "b-root",
+        "limit_minor": 1_000,
+        "spent_minor": 1_100,
+        "remaining_minor": -100,
+        "status": "over",
+        "notify": True,
+    }
+    assert results["b-child"] == {
+        "budget_id": "b-child",
+        "limit_minor": 400,
+        "spent_minor": 500,
+        "remaining_minor": -100,
+        "status": "over",
+        "notify": True,
+    }
