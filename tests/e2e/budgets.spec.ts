@@ -69,6 +69,17 @@ async function addTransaction(
   await expect(modal).toBeHidden();
 }
 
+const DINING_SUBJECT = "You went over your Dining Out budget — Finance Tracker";
+
+/** Captured emails to `to` whose subject is exactly `subject`. */
+async function countEmails(page: Page, to: string, subject: string) {
+  const res = await page.request.get(
+    `/test-emails?to=${encodeURIComponent(to)}`,
+  );
+  const { emails } = (await res.json()) as { emails: { subject: string }[] };
+  return emails.filter((e) => e.subject === subject).length;
+}
+
 // Dates are entered in the browser's time zone; pin it to UTC so "this
 // month" in the browser is the server's UTC month (design section 7).
 test.use({ timezoneId: "UTC" });
@@ -320,5 +331,46 @@ test.describe("Budgets page", () => {
     });
     await page.goto("/budgets");
     await expect(cell(page, "Health", "spent")).toHaveText("10.00 PLN");
+  });
+
+  test("sends one over-budget email per budget per month", async ({
+    page,
+    signedInUser,
+  }) => {
+    const email = `${signedInUser.username}@example.com`;
+    await page.goto("/budgets");
+    await addBudget(page, "Entertainment / Dining Out", "50");
+    await expect(cell(page, "Dining Out", "limit")).toHaveText("50.00 PLN");
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Dinner",
+      amount: "60.00",
+      category: "— Dining Out",
+    });
+    await expect
+      .poll(() => countEmails(page, email, DINING_SUBJECT))
+      .toBe(1);
+
+    await addTransaction(page, {
+      date: todayAtNoon(),
+      description: "Lunch",
+      amount: "20.00",
+      category: "— Dining Out",
+    });
+    const sweep = await page.request.post("/test-run-budget-sweep");
+    expect(sweep.ok()).toBe(true);
+    expect(await countEmails(page, email, DINING_SUBJECT)).toBe(1);
+
+    // Pretend the email went out last month: this month is not yet notified.
+    const backdate = await page.request.post(
+      `/test-backdate?userId=${signedInUser.userId}&budgetAlertMonths=1`,
+    );
+    expect(backdate.status()).toBe(200);
+    const secondSweep = await page.request.post("/test-run-budget-sweep");
+    expect(secondSweep.ok()).toBe(true);
+    await expect
+      .poll(() => countEmails(page, email, DINING_SUBJECT))
+      .toBe(2);
   });
 });
