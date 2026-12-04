@@ -56,7 +56,7 @@ Transaction deletes, import-batch deletes and budget CRUD never send.
 
 ## Suppression
 
-A budget created, or whose limit is lowered, while already over gets no email that month. `suppressIfOver` (`src/server/budgets.server.ts`) runs after `createBudgetForUser`'s transaction commits (the `FOR UPDATE` lock is not held during the engine call) and after a successful `updateBudgetLimitForUser`. It asks the engine and, if the written budget is `over`, inserts a `suppressed` row with `onConflictDoNothing`, which keeps an existing `sent` or `no_recipient` row. It returns early when the month has no categorized transactions (nothing spent, so nothing can be over). If the engine is down or anything fails, it logs a warning, writes nothing and the budget write still succeeds.
+A budget created, or whose limit is lowered, while already over gets no email that month. `suppressIfOver` (`src/server/budgets.server.ts`) runs after `createBudgetForUser`'s transaction commits (the `FOR UPDATE` lock is not held during the engine call) and after a successful `updateBudgetLimitForUser`. It asks the engine and, if the written budget is `over`, inserts a `suppressed` row with `onConflictDoNothing`, which keeps an existing `sent` or `no_recipient` row. It always makes the engine call, even when the month has no spending. If the engine is down or anything fails, it logs a warning, writes nothing and the budget write still succeeds.
 
 ## Hourly sweep
 
@@ -68,12 +68,12 @@ Only ids, the month and counts. Send failures log the error class name, not its 
 
 ## Cost
 
-Not measured. By construction: each trigger write adds one indexed `budgets` select for a user with no budgets; for a user with budgets it adds one engine request in the background. Budget create and update add one engine call on the request path (client timeout 2000 ms) when the month has categorized transactions. The sweep makes one engine call per user with budgets per hour. To measure, time `checkBudgetAlerts` against a seeded user.
+Not measured. By construction: each trigger write adds one indexed `budgets` select for a user with no budgets; for a user with budgets it adds one engine request in the background. Budget create and update add one engine call on the request path (client timeout 2000 ms), always, including a month with no spending. The sweep makes one engine call per user with budgets per hour. To measure, time `checkBudgetAlerts` against a seeded user.
 
 ## Trade-offs
 
 - **One insert carries the final outcome, not insert-then-update.** The recipient is known before the claim, so the claim stays one statement. Revisit if the outcome needs facts learned after the send.
 - **Suppression after the commit, not inside the create transaction.** Awaiting the engine inside would hold the user-row lock during an HTTP call. Cost: a crash between commit and suppression can allow one email.
 - **Claim before send.** Guarantees at most one email. Cost: a crash between claim and send loses the email.
-- **`suppressIfOver` skips the engine with no categorized transactions.** Saves a call. It also keeps job 003's test "create, update and delete work without calling the engine" valid.
+- **`suppressIfOver` always calls the engine, even in a month with no spending.** A skip for empty months saved one call but was a workaround that special-cased the engine's answer. Cost: every budget create and limit update waits on one engine call (up to the 2000 ms timeout when the engine is down). Revisit if create latency matters.
 - **Known limits** (`docs/design/budgets.md` section 12): delayed email while the engine is down (up to an hour after it returns), missed suppression while the engine is down, UTC month.
