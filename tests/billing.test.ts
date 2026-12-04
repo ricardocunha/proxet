@@ -7,6 +7,7 @@ import { db, schema } from "../src/db/index.ts";
 import {
   checkAccountLimit,
   entitlementsForPlan,
+  getBillingStatusForUser,
   getEntitlements,
   getSubscription,
   processStripeEvent,
@@ -263,6 +264,62 @@ describe("billing entitlements and webhook processing", () => {
       ),
     ).toBe("unmatched");
     expect(await db.select().from(schema.subscriptions)).toEqual([]);
+  });
+});
+
+describe("billing status reports budget usage", () => {
+  const owner = "billing-status-owner";
+  const other = "billing-status-other";
+
+  beforeEach(async () => {
+    for (const id of [owner, other]) {
+      await db.insert(schema.users).values({
+        id,
+        username: id,
+        password_hash: "x",
+      });
+      await db.insert(schema.categories).values(
+        [1, 2].map((n) => ({ id: `${id}-cat-${n}`, user_id: id, name: `C${n}` })),
+      );
+    }
+    // Owner has two budgets, the other user one: only the owner's count.
+    await db.insert(schema.budgets).values([
+      { id: `${owner}-b1`, user_id: owner, category_id: `${owner}-cat-1`, limit_minor: 100 },
+      { id: `${owner}-b2`, user_id: owner, category_id: `${owner}-cat-2`, limit_minor: 200 },
+      { id: `${other}-b1`, user_id: other, category_id: `${other}-cat-1`, limit_minor: 300 },
+    ]);
+  });
+
+  afterEach(async () => {
+    for (const id of [owner, other]) {
+      await db.delete(schema.budgets).where(eq(schema.budgets.user_id, id));
+      await db.delete(schema.subscriptions).where(eq(schema.subscriptions.user_id, id));
+      await db.delete(schema.categories).where(eq(schema.categories.user_id, id));
+      await db.delete(schema.users).where(eq(schema.users.id, id));
+    }
+  });
+
+  it("free plan: maxBudgets is 3 and budgetsUsed counts only the caller's budgets", async () => {
+    const status = await getBillingStatusForUser(owner, db);
+    expect(status.plan).toBe("free");
+    expect(status.entitlements.maxBudgets).toBe(3);
+    expect(status.usage.budgetsUsed).toBe(2);
+    // Existing fields keep their shape.
+    expect(status.entitlements.maxAccounts).toBe(env.billing.freeMaxAccounts);
+    expect(status.usage.accountsUsed).toBe(0);
+    expect(status.usage.scansUsed).toBe(0);
+  });
+
+  it("pro plan: maxBudgets is unlimited (null)", async () => {
+    await db.insert(schema.subscriptions).values({
+      user_id: owner,
+      plan: "pro",
+      status: "active",
+    });
+    const status = await getBillingStatusForUser(owner, db);
+    expect(status.plan).toBe("pro");
+    expect(status.entitlements.maxBudgets).toBeNull();
+    expect(status.usage.budgetsUsed).toBe(2);
   });
 });
 
