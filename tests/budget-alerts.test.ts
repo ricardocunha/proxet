@@ -6,6 +6,7 @@ import { and, eq } from "drizzle-orm";
 import { db, schema } from "../src/db/index.ts";
 import {
   checkBudgetAlerts,
+  runBudgetAlertSweep,
   scheduleBudgetAlertCheck,
 } from "../src/server/budget-alerts.server.ts";
 import type {
@@ -496,5 +497,87 @@ describe("scheduling from a write", () => {
     } finally {
       process.off("unhandledRejection", onUnhandled);
     }
+  });
+});
+
+describe("hourly sweep", () => {
+  // Each test file has its own in-memory database and afterEach removes
+  // this file's users, so the sweep sees only the users seeded here.
+  const quietLogger = { info: () => {}, warn: () => {}, error: () => {} };
+
+  it("checks the two users with budgets, skips the one without, and a second sweep sends nothing new", async () => {
+    const first = await seedUser();
+    const second = await seedUser();
+    const noBudget = await seedUser({ withBudget: false });
+    const { engine, calls } = fakeEngine();
+
+    const summary = await runBudgetAlertSweep({
+      engine,
+      now: DECEMBER,
+      logger: quietLogger,
+    });
+
+    expect(summary.users).toBe(2);
+    expect(calls.map((r) => r.budgets.map((b) => b.id)).sort()).toEqual(
+      [[first.budgetId], [second.budgetId]].sort(),
+    );
+    expect(getCapturedEmails(first.email)).toHaveLength(1);
+    expect(getCapturedEmails(second.email)).toHaveLength(1);
+    expect(getCapturedEmails(noBudget.email)).toEqual([]);
+
+    await runBudgetAlertSweep({ engine, now: DECEMBER, logger: quietLogger });
+
+    expect(getCapturedEmails(first.email)).toHaveLength(1);
+    expect(getCapturedEmails(second.email)).toHaveLength(1);
+  });
+
+  it("when one user's engine call throws, the other user still gets the email", async () => {
+    const broken = await seedUser();
+    const healthy = await seedUser();
+    const { engine: answering } = fakeEngine();
+    const engine: BudgetEngine = async (request) => {
+      if (request.budgets.some((b) => b.id === broken.budgetId)) {
+        throw new Error("engine exploded for this user");
+      }
+      return answering(request);
+    };
+
+    const summary = await runBudgetAlertSweep({
+      engine,
+      now: DECEMBER,
+      logger: quietLogger,
+    });
+
+    expect(summary.users).toBe(2);
+    expect(getCapturedEmails(broken.email)).toEqual([]);
+    expect(getCapturedEmails(healthy.email)).toHaveLength(1);
+  });
+
+  it("when one user's check rejects, the error is logged and the sweep moves on", async () => {
+    const broken = await seedUser();
+    const healthy = await seedUser();
+    const errors: string[] = [];
+    const logger = {
+      ...quietLogger,
+      error: (...args: unknown[]) => {
+        errors.push(JSON.stringify(args));
+      },
+    };
+    const { engine: answering } = fakeEngine();
+    // For the broken user the engine names a budget that no longer exists
+    // (deleted mid-check), so the ledger insert fails on its foreign key.
+    const engine: BudgetEngine = async (request) => {
+      const result = await answering(request);
+      if (request.budgets.some((b) => b.id === broken.budgetId) && result.ok) {
+        result.response.results[0].budget_id = "deleted-budget";
+      }
+      return result;
+    };
+
+    const summary = await runBudgetAlertSweep({ engine, now: DECEMBER, logger });
+
+    expect(summary.users).toBe(2);
+    expect(getCapturedEmails(healthy.email)).toHaveLength(1);
+    expect(errors.some((line) => line.includes(broken.userId))).toBe(true);
   });
 });
