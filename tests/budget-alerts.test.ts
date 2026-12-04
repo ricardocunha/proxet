@@ -14,6 +14,10 @@ import type {
   EngineRequest,
   EngineResult,
 } from "../src/server/budget-engine.server.ts";
+import {
+  createBudgetForUser,
+  updateBudgetLimitForUser,
+} from "../src/server/budgets.server.ts";
 import { hardDeleteUser } from "../src/server/compliance.server.ts";
 import { getCapturedEmails } from "../src/server/email.ts";
 import { env } from "../src/server/env.ts";
@@ -580,4 +584,138 @@ describe("hourly sweep", () => {
     expect(getCapturedEmails(healthy.email)).toHaveLength(1);
     expect(errors.some((line) => line.includes(broken.userId))).toBe(true);
   });
+});
+
+describe("budget writes suppress, never send", () => {
+  const overEngine = () => fakeEngine(() => ({ status: "over", notify: true }));
+  const withinEngine = () =>
+    fakeEngine(() => ({ status: "within", notify: false }));
+
+  async function createdBudget(
+    user: Awaited<ReturnType<typeof seedUser>>,
+    engine: BudgetEngine,
+  ) {
+    const result = await createBudgetForUser(
+      user.userId,
+      { categoryId: user.categoryId, limit: "500.00" },
+      { engine, now: DECEMBER },
+    );
+    if (!("success" in result)) throw new Error("create failed");
+    return result.data.id;
+  }
+
+  it("creating a budget that is already over writes suppressed and sends nothing, then or later", async () => {
+    const user = await seedUser({ withBudget: false });
+
+    const budgetId = await createdBudget(user, overEngine().engine);
+
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    expect((await ledgerRow(budgetId, "2026-12"))?.outcome).toBe("suppressed");
+
+    // Even an engine that ignores notified_budget_ids cannot get past it.
+    await checkBudgetAlerts(user.userId, {
+      engine: overEngine().engine,
+      now: DECEMBER,
+    });
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    expect(await ledgerRows(budgetId)).toHaveLength(1);
+  });
+
+  it("lowering a limit so the budget is over writes suppressed and sends nothing", async () => {
+    const user = await seedUser({ withBudget: false });
+    const budgetId = await createdBudget(user, withinEngine().engine);
+
+    const result = await updateBudgetLimitForUser(
+      user.userId,
+      { id: budgetId, limit: "100.00" },
+      { engine: overEngine().engine, now: DECEMBER },
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    expect((await ledgerRow(budgetId, "2026-12"))?.outcome).toBe("suppressed");
+  });
+
+  it("an update keeps an existing sent row as sent", async () => {
+    const user = await seedUser();
+    await checkBudgetAlerts(user.userId, {
+      engine: overEngine().engine,
+      now: DECEMBER,
+    });
+    expect((await ledgerRow(user.budgetId, "2026-12"))?.outcome).toBe("sent");
+
+    await updateBudgetLimitForUser(
+      user.userId,
+      { id: user.budgetId, limit: "90.00" },
+      { engine: overEngine().engine, now: DECEMBER },
+    );
+
+    const rows = await ledgerRows(user.budgetId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].outcome).toBe("sent");
+    expect(getCapturedEmails(user.email)).toHaveLength(1);
+  });
+
+  it("a budget that is within gets no ledger row from a create or an update", async () => {
+    const user = await seedUser({ withBudget: false });
+    const budgetId = await createdBudget(user, withinEngine().engine);
+
+    await updateBudgetLimitForUser(
+      user.userId,
+      { id: budgetId, limit: "900.00" },
+      { engine: withinEngine().engine, now: DECEMBER },
+    );
+
+    expect(await ledgerRows(budgetId)).toEqual([]);
+  });
+
+  it("only the written budget is suppressed, not the user's other over budgets", async () => {
+    const user = await seedUser();
+    await db.insert(schema.categories).values({
+      id: `${user.userId}-cat-2`,
+      user_id: user.userId,
+      name: "Late Night Tacos",
+    });
+
+    const result = await createBudgetForUser(
+      user.userId,
+      { categoryId: `${user.userId}-cat-2`, limit: "10.00" },
+      { engine: overEngine().engine, now: DECEMBER },
+    );
+
+    expect(result).toMatchObject({ success: true });
+    expect(await ledgerRows(user.budgetId)).toEqual([]);
+  });
+
+  it.each([
+    ["returns { ok: false }", (async () => ({ ok: false })) as BudgetEngine],
+    [
+      "throws",
+      (async () => {
+        throw new Error("engine exploded");
+      }) as BudgetEngine,
+    ],
+  ] as const)(
+    "when the engine %s, create and update still succeed and write no ledger row",
+    async (_label, brokenEngine) => {
+      const user = await seedUser({ withBudget: false });
+
+      const created = await createBudgetForUser(
+        user.userId,
+        { categoryId: user.categoryId, limit: "500.00" },
+        { engine: brokenEngine, now: DECEMBER },
+      );
+      expect(created).toMatchObject({ success: true });
+      if (!("success" in created)) return;
+      const updated = await updateBudgetLimitForUser(
+        user.userId,
+        { id: created.data.id, limit: "100.00" },
+        { engine: brokenEngine, now: DECEMBER },
+      );
+
+      expect(updated).toMatchObject({ success: true });
+      expect(await ledgerRows(created.data.id)).toEqual([]);
+      expect(getCapturedEmails(user.email)).toEqual([]);
+    },
+  );
 });
