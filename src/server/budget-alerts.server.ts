@@ -21,6 +21,22 @@ import { getLogger } from "#/server/logger";
 export interface BudgetAlertDeps extends BudgetDeps {
   /** Defaults to sendEmail from email.ts. */
   sendEmail?: (message: EmailMessage) => Promise<void>;
+  /** Defaults to getLogger(). */
+  logger?: AlertLogger;
+}
+
+/** The logger calls this module makes. Arguments are ids, the month and
+ * counts only: never amounts, category names, addresses, subjects, bodies
+ * or provider error messages (they can echo the message back). */
+export interface AlertLogger {
+  info(fields: object, message: string): void;
+  warn(fields: object, message: string): void;
+  error(fields: object, message: string): void;
+}
+
+/** The error's class name only: its message may carry the address or body. */
+function errorType(error: unknown): string {
+  return error instanceof Error ? error.name : typeof error;
 }
 
 export interface CheckSummary {
@@ -40,6 +56,7 @@ export async function checkBudgetAlerts(
   const db = deps.db ?? defaultDb;
   const engine = deps.engine ?? ((request) => evaluateBudgets(request));
   const send = deps.sendEmail ?? defaultSendEmail;
+  const log = deps.logger ?? getLogger();
   const month = utcMonth(deps.now ?? new Date());
   const summary: CheckSummary = {
     evaluated: 0,
@@ -80,7 +97,7 @@ export async function checkBudgetAlerts(
   }
   if (!response) {
     // The hourly sweep retries; the user id is all the log carries.
-    getLogger().warn({ userId }, "budget alert check: engine unavailable");
+    log.warn({ userId }, "budget alert check: engine unavailable");
     return { ...summary, engineAvailable: false };
   }
   summary.evaluated = response.results.length;
@@ -129,8 +146,13 @@ export async function checkBudgetAlerts(
       await db
         .delete(schema.budget_notifications)
         .where(eq(schema.budget_notifications.id, ledgerId));
-      getLogger().error(
-        { err: error, userId, budgetId: budget.budget_id, month },
+      log.error(
+        {
+          errorType: errorType(error),
+          userId,
+          budgetId: budget.budget_id,
+          month,
+        },
         "over-budget email failed",
       );
     }
