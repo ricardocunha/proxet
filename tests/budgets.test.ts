@@ -141,10 +141,15 @@ describe("owner scoping", () => {
       limit: "50",
     });
     if (!("success" in result)) throw new Error("seed failed");
+    // Backdated, so a later update is visible in updated_at.
     const [row] = await db
-      .select()
-      .from(schema.budgets)
-      .where(eq(schema.budgets.id, result.data.id));
+      .update(schema.budgets)
+      .set({
+        created_at: new Date("2026-01-01T00:00:00Z"),
+        updated_at: new Date("2026-01-01T00:00:00Z"),
+      })
+      .where(eq(schema.budgets.id, result.data.id))
+      .returning();
     return row;
   }
 
