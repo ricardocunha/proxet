@@ -1,6 +1,11 @@
 """Budget rules as a pure function. No I/O, no logging."""
 
-from budget_engine.models import BudgetResult, EvaluateRequest, EvaluateResponse
+from budget_engine.models import BudgetResult, EvaluateRequest, EvaluateResponse, TransactionInput
+
+
+def _in_month(row: TransactionInput, month: str) -> bool:
+    year, number = (int(part) for part in month.split("-"))
+    return row.date.year == year and row.date.month == number
 
 
 def evaluate(request: EvaluateRequest) -> EvaluateResponse:
@@ -9,7 +14,9 @@ def evaluate(request: EvaluateRequest) -> EvaluateResponse:
         spent = -sum(
             row.amount_minor
             for row in request.transactions
-            if row.amount_minor < 0 and row.category_id == budget.category_id
+            if row.amount_minor < 0
+            and _in_month(row, request.month)
+            and row.category_id == budget.category_id
         )
         results.append(
             BudgetResult(
