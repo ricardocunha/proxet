@@ -3,11 +3,18 @@ name = "budget-engine"
 version = "0.1.0"
 description = "Stateless budget engine: evaluates monthly category budgets."
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "fastapi>=0.165.1",
+    "pydantic>=2",
+    "uvicorn>=0.55.0",
+]
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
+    "hypothesis>=6.170.28",
     "pytest>=8",
+    "ruff>=0.17.6",
 ]
 
 [tool.uv]
@@ -16,3 +23,10 @@ package = false
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
