@@ -4,15 +4,21 @@ from budget_engine.models import BudgetResult, EvaluateRequest, EvaluateResponse
 
 
 def evaluate(request: EvaluateRequest) -> EvaluateResponse:
-    results = [
-        BudgetResult(
-            budget_id=budget.id,
-            limit_minor=budget.limit_minor,
-            spent_minor=0,
-            remaining_minor=budget.limit_minor,
-            status="within",
-            notify=False,
+    results = []
+    for budget in request.budgets:
+        spent = -sum(
+            row.amount_minor
+            for row in request.transactions
+            if row.category_id == budget.category_id
         )
-        for budget in request.budgets
-    ]
+        results.append(
+            BudgetResult(
+                budget_id=budget.id,
+                limit_minor=budget.limit_minor,
+                spent_minor=spent,
+                remaining_minor=budget.limit_minor - spent,
+                status="over" if spent > budget.limit_minor else "within",
+                notify=False,
+            )
+        )
     return EvaluateResponse(month=request.month, results=results)
