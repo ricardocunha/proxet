@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { db as defaultDb, schema, type Db } from "#/db";
 import { parseAmountToMinor } from "#/lib/money";
+import { checkBudgetLimit, type BudgetLimitResult } from "#/server/billing.server";
 import { ownedEntityExists } from "#/server/ownership.server";
 
 //
@@ -16,7 +17,8 @@ export interface BudgetDeps {
 }
 
 export type BudgetError =
-  | { error: string; code: "invalid_limit" | "not_found" | "budget_exists" };
+  | { error: string; code: "invalid_limit" | "not_found" | "budget_exists" }
+  | Omit<Extract<BudgetLimitResult, { allowed: false }>, "allowed">;
 
 export interface BudgetData {
   id: string;
@@ -60,6 +62,10 @@ export async function createBudgetForUser(
   if (limitMinor === null) return INVALID_LIMIT;
   if (!(await ownedEntityExists("category", userId, input.categoryId, db))) {
     return CATEGORY_NOT_FOUND;
+  }
+  const gate = await checkBudgetLimit(userId, db);
+  if (!gate.allowed) {
+    return { code: gate.code, limit: gate.limit, error: gate.error };
   }
   const inserted = await db
     .insert(schema.budgets)

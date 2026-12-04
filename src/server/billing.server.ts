@@ -1,5 +1,5 @@
 import { count, eq } from "drizzle-orm";
-import { db as defaultDb, schema } from "#/db";
+import { db as defaultDb, schema, type DbOrTx } from "#/db";
 import { getMonthlyScanCount } from "#/server/ai-usage.server";
 import { env } from "#/server/env";
 import { getLogger } from "#/server/logger";
@@ -49,7 +49,7 @@ export function entitlementsForPlan(plan: Plan): Entitlements {
 
 export async function getSubscription(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<typeof schema.subscriptions.$inferSelect | null> {
   const rows = await db
     .select()
@@ -63,7 +63,7 @@ export async function getSubscription(
  * entitled. No subscription row means free. */
 export async function getEffectivePlan(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<Plan> {
   const sub = await getSubscription(userId, db);
   if (sub && sub.plan === "pro" && ENTITLED_STATUSES.has(sub.status)) {
@@ -74,7 +74,7 @@ export async function getEffectivePlan(
 
 export async function getEntitlements(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<Entitlements> {
   return entitlementsForPlan(await getEffectivePlan(userId, db));
 }
@@ -172,6 +172,41 @@ export async function getBillingStatusForUser(
       budgetsUsed: budgetRows[0]?.count ?? 0,
     },
   };
+}
+
+export type BudgetLimitResult =
+  | { allowed: true }
+  | {
+      allowed: false;
+      code: "budget_limit_reached";
+      /** Echoed to the client so the UI can localize the message. */
+      limit: number;
+      error: string;
+    };
+
+/** Gate for budget creation: free plan allows up to freeMaxBudgets. Mirrors
+ * checkAccountLimit — budgets above the limit after a downgrade stay; only
+ * creating new ones is blocked. Pass the transaction handle when the count
+ * must hold until the insert (see createBudgetForUser). */
+export async function checkBudgetLimit(
+  userId: string,
+  db: DbOrTx = defaultDb,
+): Promise<BudgetLimitResult> {
+  const entitlements = await getEntitlements(userId, db);
+  if (entitlements.maxBudgets === null) return { allowed: true };
+  const rows = await db
+    .select({ count: count() })
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId));
+  if ((rows[0]?.count ?? 0) >= entitlements.maxBudgets) {
+    return {
+      allowed: false,
+      code: "budget_limit_reached",
+      limit: entitlements.maxBudgets,
+      error: `Free plan is limited to ${entitlements.maxBudgets} budgets. Upgrade to Pro for unlimited budgets.`,
+    };
+  }
+  return { allowed: true };
 }
 
 // ---------------------------------------------------------------------------
