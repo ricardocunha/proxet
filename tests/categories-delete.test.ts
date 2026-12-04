@@ -1,7 +1,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, isNull } from "drizzle-orm";
 import { db, schema } from "../src/db/index.ts";
 import { deleteCategoryForUser } from "../src/server/categories.server.ts";
 import { hardDeleteUser } from "../src/server/compliance.server.ts";
@@ -21,6 +21,14 @@ const ids = {
   item: "catdel-item",
   otherCategory: "catdel-other-cat",
   otherRule: "catdel-other-rule",
+};
+
+const budgetIds = {
+  parent: "catdel-budget-parent",
+  child: "catdel-budget-child",
+  grandchild: "catdel-budget-grandchild",
+  sibling: "catdel-budget-sibling",
+  other: "catdel-budget-other",
 };
 
 async function seed() {
@@ -82,6 +90,38 @@ async function seed() {
     total_price_minor: 1500,
     category_id: ids.parent,
   });
+  await db.insert(schema.budgets).values([
+    { id: budgetIds.parent, user_id: owner, category_id: ids.parent, limit_minor: 50000 },
+    { id: budgetIds.child, user_id: owner, category_id: ids.child, limit_minor: 20000 },
+    { id: budgetIds.grandchild, user_id: owner, category_id: ids.grandchild, limit_minor: 10000 },
+    { id: budgetIds.sibling, user_id: owner, category_id: ids.sibling, limit_minor: 70000 },
+    { id: budgetIds.other, user_id: other, category_id: ids.otherCategory, limit_minor: 30000 },
+  ]);
+}
+
+async function remainingBudgets() {
+  const rows = await db
+    .select({
+      id: schema.budgets.id,
+      category_id: schema.budgets.category_id,
+      limit_minor: schema.budgets.limit_minor,
+    })
+    .from(schema.budgets)
+    .where(inArray(schema.budgets.id, Object.values(budgetIds)));
+  return rows.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/** Budgets whose category row is gone — must always be empty. */
+async function orphanBudgets() {
+  const rows = await db
+    .select({ id: schema.budgets.id })
+    .from(schema.budgets)
+    .leftJoin(
+      schema.categories,
+      eq(schema.budgets.category_id, schema.categories.id),
+    )
+    .where(isNull(schema.categories.id));
+  return rows.map((r) => r.id);
 }
 
 async function categoryIds(...wanted: string[]) {
@@ -202,5 +242,40 @@ describe("deleteCategoryForUser: owner requests", () => {
 
     expect(await categoryIds(ids.otherCategory)).toEqual([ids.otherCategory]);
     expect(await ruleIds(ids.otherRule)).toEqual([ids.otherRule]);
+  });
+});
+
+describe("deleteCategoryForUser: budgets", () => {
+  it("removes the budgets of the deleted subtree and keeps the rest", async () => {
+    const result = await deleteCategoryForUser(owner, { id: ids.parent });
+
+    expect(result).toEqual({ success: true });
+    expect(await remainingBudgets()).toEqual([
+      { id: budgetIds.other, category_id: ids.otherCategory, limit_minor: 30000 },
+      { id: budgetIds.sibling, category_id: ids.sibling, limit_minor: 70000 },
+    ]);
+    expect(await orphanBudgets()).toEqual([]);
+  });
+
+  it("with a reassignment target, removes the subtree budgets instead of moving them", async () => {
+    const result = await deleteCategoryForUser(owner, {
+      id: ids.parent,
+      reassignToCategoryId: ids.sibling,
+    });
+
+    expect(result).toEqual({ success: true });
+    expect(await remainingBudgets()).toEqual([
+      { id: budgetIds.other, category_id: ids.otherCategory, limit_minor: 30000 },
+      { id: budgetIds.sibling, category_id: ids.sibling, limit_minor: 70000 },
+    ]);
+    expect(await orphanBudgets()).toEqual([]);
+  });
+
+  it("a rejected cross-tenant delete leaves every budget in place", async () => {
+    await deleteCategoryForUser(other, { id: ids.parent });
+
+    expect((await remainingBudgets()).map((b) => b.id)).toEqual(
+      Object.values(budgetIds).sort(),
+    );
   });
 });
