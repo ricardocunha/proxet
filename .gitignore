@@ -1,2 +1,37 @@
 # superdeck data directory
 .superdeck/
+
+# factory runtime state
+factory/
+.worktrees/
+__pycache__/
+
+# starter ignore rules (from Railsreactor/interview-agentic-task-finance-tracker@275a04a),
+# minus .claude, .agents and .mcp.json so the agent setup can be committed
+node_modules
+.DS_Store
+dist
+dist-ssr
+*.local
+.env
+.nitro
+.tanstack
+.wrangler
+.output
+.vinxi
+__unconfig*
+todos.json
+mcp-todos.json
+data/*.db
+data/pg/
+data/receipts/
+test-results/
+playwright-report/
+.playwright-cli
+.playwright-mcp
+.cursorrules
+lat.md/.cache
+.opencode
+.pi
+.gsd-id
+src/paraglide/
