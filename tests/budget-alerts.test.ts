@@ -209,6 +209,8 @@ describe("over-budget email content", () => {
     expect(email.text).toContain("612.34 PLN");
     expect(email.text).toContain("112.34 PLN");
     expect(email.text).toContain(`${env.email.baseUrl}/budgets`);
+    // UX review, round 2: the email says what the user can do next.
+    expect(email.text).toContain("Raise the limit or review your spending");
     expect(email.text).not.toContain("Secret Pancake Palace");
     expect(email.subject).not.toContain("Secret Pancake Palace");
   });
