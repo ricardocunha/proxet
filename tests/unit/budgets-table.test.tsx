@@ -11,7 +11,7 @@ import type { BudgetsOverview } from "../../src/server/budgets.functions";
 const noop = async () => null;
 
 function rowFor(name: string): HTMLElement {
-  return screen.getByRole("row", { name: new RegExp(`^${name}\\b`) });
+  return screen.getByRole("row", { name: new RegExp(`^${name}`) });
 }
 
 describe("BudgetsTable", () => {

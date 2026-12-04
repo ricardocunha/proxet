@@ -8,6 +8,11 @@ import {
 } from "#/server/budgets.server";
 import { requireUserId } from "#/server/session";
 
+export type {
+  BudgetOverviewItem,
+  BudgetsOverview,
+} from "#/server/budgets.server";
+
 //
 // Client-callable budgets surface. Each handler resolves the session user,
 // then delegates to budgets.server.ts, which holds every query. The limit
