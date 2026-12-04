@@ -2,11 +2,11 @@
 
 A second process next to the Node app: a stateless Python 3.12 service (managed by uv) in `services/budget-engine/`. It takes one user's categories, budgets and transactions for one month and returns, per budget, the spent amount, remaining amount, status and whether to notify. Contract v1 is in `docs/design/budgets.md` section 3. Why Python: `docs/adr/0001-python-budget-engine.md`.
 
-The Node app does not call it yet. Only the engine and its tests exist on this branch.
+The Node app calls it from `src/server/budget-engine.server.ts` (`evaluateBudgets`, with the request built by `buildEngineRequest`), used by `getBudgetsOverviewForUser` in `src/server/budgets.server.ts`. The client never throws: a timeout (default 2000 ms), a network error, a non-200 status, a bad body, or a response whose month or budget ids do not match the request all mean "engine unavailable", and the overview then returns limits with null figures. Budget create, update and delete do not call the engine.
 
 ```mermaid
 flowchart LR
-    Client["Caller (Node app, later)"]
+    Client["Node app: src/server/budget-engine.server.ts"]
     subgraph Engine["services/budget-engine/budget_engine"]
         App["app.py: routes, 422/500 bodies, access log"]
         Models["models.py: contract v1 models"]
@@ -26,7 +26,7 @@ flowchart LR
 - `budget_engine/models.py` holds the Pydantic v2 models: `CategoryInput`, `BudgetInput`, `TransactionInput`, `EvaluateRequest`, `BudgetResult`, `EvaluateResponse`. Request models forbid extra fields. Money is `StrictInt` minor units (`limit_minor` > 0). `contract_version` must be the int 1 (a before-validator rejects `"1"` and booleans, because Pydantic cannot set `strict` on a `Literal`). Duplicate category or budget ids, and budgets pointing at a missing category, are rejected.
 - `budget_engine/app.py` is the FastAPI app: `GET /health`, `POST /v1/evaluate`, and middleware that writes one access record per request.
 - `budget_engine/__main__.py:main` starts uvicorn with `--host` (default 127.0.0.1) and `--port` (default 8001), `access_log=False`.
-- `contracts/budget-engine/v1/cases/*.json`: 11 cases with keys `{name, request, status, response}`. `tests/test_contract.py` runs each over HTTP and through `evaluate`. The planned TypeScript side (a later issue) is meant to read the same files.
+- `contracts/budget-engine/v1/cases/*.json`: 11 cases with keys `{name, request, status, response}`. `tests/test_contract.py` runs each over HTTP and through `evaluate`. On the TypeScript side, `tests/budget-engine-contract.test.ts` parses every case with the Zod request and response schemas and checks that `buildEngineRequest` reproduces `parent-and-child-over.json` from seeded rows.
 
 ## Responses and logging
 
@@ -40,4 +40,4 @@ flowchart LR
 - **Iterative ancestor walk, not recursive subtree expansion.** The recursive version raised `RecursionError` on parent loops and on a 2,000-deep chain. The walk stops at null, an unknown id or an already visited id, so loops terminate.
 - **Error details without input values.** A 422 body cannot echo payload data.
 
-See `docs/flows/evaluate-budgets.md` for the calculation.
+See `docs/flows/evaluate-budgets.md` for the calculation and `docs/flows/budgets-overview.md` for the Node-side flow.

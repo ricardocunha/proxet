@@ -106,6 +106,7 @@ erDiagram
     users ||--o{ receipts : "user_id"
     users ||--o{ categorization_rules : "user_id"
     users ||--o{ ai_usage : "user_id"
+    users ||--o{ budgets : "user_id"
     users ||--o| subscriptions : "user_id is the primary key"
     accounts ||--o{ import_batches : "account_id"
     accounts ||--o{ transactions : "account_id"
@@ -113,6 +114,7 @@ erDiagram
     categories |o--o{ transactions : "category_id, nullable"
     categories |o--o{ receipt_items : "category_id, nullable"
     categories ||--o{ categorization_rules : "category_id"
+    categories ||--o{ budgets : "category_id"
     import_batches |o--o{ transactions : "import_batch_id, nullable"
     transactions |o--o{ receipts : "transaction_id, nullable"
     receipts ||--o{ receipt_items : "receipt_id"
@@ -139,6 +141,14 @@ erDiagram
         text parent_id "no FK constraint"
         text color
         int sort_order
+    }
+    budgets {
+        text id PK
+        text user_id FK
+        text category_id FK
+        int limit_minor "CHECK > 0"
+        timestamptz created_at
+        timestamptz updated_at
     }
     transactions {
         text id PK
@@ -198,25 +208,26 @@ erDiagram
 - **Guard.** `requireUserId()` throws `new Response("Unauthorized", { status: 401 })`. Every server function that touches user data calls it.
 - **Revocation.** `resetPassword` and `logoutEverywhere` in `auth.functions.ts` increment `session_version`. `rotateSession()` clears then sets the session on login and registration.
 - **Rate limits.** `checkRateLimit()` and the lockout helpers in `src/server/rate-limit.ts` keep state in process memory.
-- **Tenant isolation.** No row-level security exists. Each query adds `eq(table.user_id, userId)`. `src/server/ownership.server.ts` exports `OWNED_TABLES` (transaction, account, category, rule, receipt, importBatch) and `ownedEntityExists(entity, userId, id)`, which checks id and owner in one query. Only `transactions.functions.ts` calls it. Other handlers inline the same `and(eq(id), eq(user_id))` filter. `tests/authorization.test.ts` iterates `Object.keys(OWNED_TABLES)` and needs a seeded id for each entity.
+- **Tenant isolation.** No row-level security exists. Each query adds `eq(table.user_id, userId)`. `src/server/ownership.server.ts` exports `OWNED_TABLES` (transaction, account, category, rule, receipt, importBatch, budget) and `ownedEntityExists(entity, userId, id, db?)` (`db` may be a transaction), which checks id and owner in one query. Only `transactions.functions.ts` calls it. Other handlers inline the same `and(eq(id), eq(user_id))` filter. `tests/authorization.test.ts` iterates `Object.keys(OWNED_TABLES)` and needs a seeded id for each entity.
 
 ## 5. Plans and entitlements
 
 Source: `src/server/billing.server.ts`.
 
-- `Plan` is `"free" | "pro"`. `Entitlements` is `{ plan, maxAccounts: number | null, scansPerMonth }`, where `null` means unlimited.
-- `entitlementsForPlan(plan)` builds the object from `env.billing.freeMaxAccounts` (default 2, `BILLING_FREE_MAX_ACCOUNTS`), `env.ai.freeScansPerMonth` (default 10), and `env.billing.proScansPerMonth` (default 200).
+- `Plan` is `"free" | "pro"`. `Entitlements` is `{ plan, maxAccounts: number | null, maxBudgets: number | null, scansPerMonth }`, where `null` means unlimited.
+- `entitlementsForPlan(plan)` builds the object from `env.billing.freeMaxAccounts` (default 2, `BILLING_FREE_MAX_ACCOUNTS`), `env.billing.freeMaxBudgets` (default 3, `BILLING_FREE_MAX_BUDGETS`; pro is `null`), `env.ai.freeScansPerMonth` (default 10), and `env.billing.proScansPerMonth` (default 200).
 - `getEffectivePlan(userId)` returns `"pro"` only when the `subscriptions` row has `plan = "pro"` and a status in `ENTITLED_STATUSES` (`active`, `trialing`, `past_due`). No row means free.
 - `getEntitlements(userId)` is the one function gated features call.
 
 **How a limit is enforced today.** Two examples exist.
 
 1. Account count. `createAccount` in `accounts.functions.ts` calls `checkAccountLimit(userId)`. It counts the user's `accounts` rows and returns `{ allowed: false, code: "account_limit_reached", limit, error }` when the count is at or above `maxAccounts`. The handler returns `{ error, code, limit }`. `src/routes/_authed/accounts.tsx:376` maps the code to `m.account_limit_reached({ limit })`. The check and the insert are separate statements with no lock.
-2. Scan quota. `checkScanAllowed()` in `ai-usage.server.ts` counts `ai_usage` rows since `monthStart(now)`, which is the first instant of the UTC calendar month.
+2. Budget count. `createBudgetForUser` (`budgets.server.ts`) runs in one transaction that locks the user row with `SELECT ... FOR UPDATE`, then calls `checkBudgetLimit(userId, tx)`, then inserts. The lock makes parallel creates count one at a time (`tests/budgets.test.ts` runs 3 parallel creates with 2 left and expects 1 to succeed). On PGlite the transaction mutex already serializes; the lock protects node-postgres. Code `budget_limit_reached`.
+3. Scan quota. `checkScanAllowed()` in `ai-usage.server.ts` counts `ai_usage` rows since `monthStart(now)`, which is the first instant of the UTC calendar month.
 
 The comment on `checkAccountLimit` states the downgrade policy: rows above the limit are never deleted or locked, only creation is blocked.
 
-**Writers of `subscriptions`.** `processStripeEvent()` (called by `src/routes/api.stripe-webhook.ts` after `verifyStripeSignature()`) and `src/routes/test-set-plan.ts`. `stripe_events` makes replays no-ops. `env.billing.enabled` is true only when all three Stripe variables are set. `getBillingStatus` in `billing.functions.ts` returns entitlements and usage for `src/routes/_authed/billing.tsx`.
+**Writers of `subscriptions`.** `processStripeEvent()` (called by `src/routes/api.stripe-webhook.ts` after `verifyStripeSignature()`) and `src/routes/test-set-plan.ts`. `stripe_events` makes replays no-ops. `env.billing.enabled` is true only when all three Stripe variables are set. `getBillingStatus` in `billing.functions.ts` delegates to `getBillingStatusForUser` in `billing.server.ts` and returns entitlements (with `maxBudgets`) and usage (with `budgetsUsed`) for `src/routes/_authed/billing.tsx`.
 
 ## 6. Email
 
@@ -232,11 +243,11 @@ Source: `src/server/email.ts`.
 
 Source: `src/server/compliance.server.ts`, `src/server/compliance.functions.ts`, `src/lib/compliance-constants.ts`.
 
-- **Export.** `GET /api/export-data` (`src/routes/api.export-data.ts`) calls `buildExportZip(userId)`. `collectUserExport()` selects each user-owned table by `user_id`. The zip holds `export.json`, five CSV files, and receipt images. Each table is listed by hand in both functions.
-- **Deletion.** `requestAccountDeletion` checks the password and sets `users.deletion_requested_at`. `cancelAccountDeletion` clears it. `hardDeleteUser(userId)` deletes in one transaction, children first, in this order: `receipt_items`, `receipts`, `transactions`, `import_batches`, `categorization_rules`, `ai_usage`, `subscriptions`, `accounts`, `categories`, `auth_tokens`, `sessions`, `users`. Storage objects and the Stripe customer are removed after the commit.
+- **Export.** `GET /api/export-data` (`src/routes/api.export-data.ts`) calls `buildExportZip(userId)`. `collectUserExport()` selects each user-owned table by `user_id`. The zip holds `export.json` (including a `budgets` key), six CSV files (`transactions.csv`, `accounts.csv`, `categories.csv`, `categorization_rules.csv`, `budgets.csv`, `receipt_items.csv`), and receipt images. Each table is listed by hand in both functions.
+- **Deletion.** `requestAccountDeletion` checks the password and sets `users.deletion_requested_at`. `cancelAccountDeletion` clears it. `hardDeleteUser(userId)` deletes in one transaction, children first, in this order: `receipt_items`, `receipts`, `transactions`, `import_batches`, `categorization_rules`, `ai_usage`, `subscriptions`, `accounts`, `budgets`, `categories`, `auth_tokens`, `sessions`, `users`. Storage objects and the Stripe customer are removed after the commit.
 - **Retention sweep.** `runComplianceSweep()` runs `sweepExpiredDeletions()` (grace period `DELETION_GRACE_DAYS = 14`) then `purgeExpiredAiRawResponses()` (`AI_RAW_RESPONSE_RETENTION_DAYS = 90`). `ensureMaintenanceLoop()` in `src/server/maintenance.server.ts` runs it on the first request and then hourly with `setInterval`. No external scheduler exists. In test mode the loop never starts, and `POST /test-run-sweep` runs one pass.
 - **Privacy page.** `src/routes/privacy.tsx` renders Paraglide messages. `privacy_what_body` in `messages/en.json` lists the stored data types in prose. `settings_export_desc` lists what the export contains. `privacy_retention_body` takes the two constants.
-- **Logging rules.** `src/server/logger.ts` redacts the keys `email`, `password`, `description`, `amount`, and `amount_minor`, at the top level and one level deep. Its comment says the primary rule is to not pass financial content to the logger. `compliance.server.ts` logs ids and counts only.
+- **Logging rules.** `src/server/logger.ts` redacts the keys `email`, `password`, `description`, `amount`, `amount_minor`, `limit_minor`, `spent_minor`, and `remaining_minor`, at the top level and one level deep. Its comment says the primary rule is to not pass financial content to the logger. `compliance.server.ts` logs ids and counts only.
 
 **Where a new user-owned table must be added.** Nothing derives these lists from the schema.
 
@@ -331,21 +342,21 @@ Each row maps one acceptance criterion in `TASK.md` to the existing modules it t
 
 ## 13. Risks for a budgets feature
 
-**Category deletion with a new table that references `categories`.** `deleteCategory` in `src/server/categories.functions.ts` runs five statements with no transaction: collect descendants, reassign or null `transactions.category_id`, null `receipt_items.category_id`, delete `categorization_rules`, delete `categories`. All foreign keys are `ON DELETE no action`. If a budgets table has a foreign key to `categories.id` with the default action and `deleteCategory` is not changed, the last statement fails with a foreign-key violation for any category that has a budget, or whose descendant has one *(inferred from the constraint semantics, not run)*. The earlier statements stay applied, because no transaction wraps them. The user's transactions lose their category and the rules are gone, while the category remains. `tests/e2e/categories.spec.ts` covers deletion today without budgets, so it would not catch this. The fix belongs in `deleteCategory` or in the constraint's `ON DELETE` action. That choice is open.
+**Category deletion with a new table that references `categories`. (Handled for `budgets`: `deleteCategoryForUser` in `src/server/categories.server.ts` deletes the budgets of the deleted subtree, filtered by `user_id`, before the categories delete, and never moves them to the reassignment target. The text below describes the starter code.)** `deleteCategory` in `src/server/categories.functions.ts` runs five statements with no transaction: collect descendants, reassign or null `transactions.category_id`, null `receipt_items.category_id`, delete `categorization_rules`, delete `categories`. All foreign keys are `ON DELETE no action`. If a budgets table has a foreign key to `categories.id` with the default action and `deleteCategory` is not changed, the last statement fails with a foreign-key violation for any category that has a budget, or whose descendant has one *(inferred from the constraint semantics, not run)*. The earlier statements stay applied, because no transaction wraps them. The user's transactions lose their category and the rules are gone, while the category remains. `tests/e2e/categories.spec.ts` covers deletion today without budgets, so it would not catch this. The fix belongs in `deleteCategory` or in the constraint's `ON DELETE` action. That choice is open.
 
 Other risks:
 
 1. **`deleteCategory` trusts the id.** The last three statements filter by category id only, with no `user_id` filter, and `allIdsToDelete` always contains `data.id`. The `"Category not found"` branch cannot run. A signed-in user who passes another user's category id reaches the unscoped deletes *(inferred from the code, not run)*. A budgets cleanup added here in the same style would copy the gap.
-2. **`hardDeleteUser` order.** A budgets delete must come before the `categories` delete. Otherwise the transaction fails and rolls back. `sweepExpiredDeletions()` has no `try` around each user, so one failure stops the sweep for every later user until the next hour.
+2. **`hardDeleteUser` order.** (Done for `budgets`.) A budgets delete must come before the `categories` delete. Otherwise the transaction fails and rolls back. `sweepExpiredDeletions()` has no `try` around each user, so one failure stops the sweep for every later user until the next hour.
 3. **Entitlements test.** `tests/billing.test.ts:59` compares `entitlementsForPlan()` with `toEqual` on the whole object. A new field fails that test until the test is updated.
 4. **Many transaction writers.** Spending changes through `createTransaction`, `updateTransaction`, `deleteTransaction` (`transactions.functions.ts`), `confirmImport` and `deleteImportBatch` (`imports.functions.ts`), `saveReceiptAndLink` (`receipts.functions.ts`), `applyRuleToExisting` and `reCategorizeTransactions` (`categorization.functions.ts`), and `deleteCategory`. An over-budget check wired into only some of them misses the others. `confirmImport` inserts many rows at once.
 5. **Email idempotency.** "One email per budget per month" needs a stored marker. Process memory is not enough, because `rate-limit.ts` state is lost on restart and E2E shares one server. A failing Resend call throws from `sendEmail()`. An awaited send inside a transaction write would fail the user's request.
 6. **Month boundary.** Three definitions exist: UTC (`monthStart`), browser local time (`getPeriodDates`), and the stored date string. A budget month must pick one. Tests that run near midnight on the last day of a month can differ between the browser and the server.
 7. **Mixed currencies.** Accounts carry a currency, but no aggregate converts or separates by it. A budget limit has no currency today. Summing a PLN account and a USD account against one limit repeats the dashboard's behavior.
 8. **Tree depth.** Categories can nest deeper than two levels. The one-level `getTopCategory()` approach would undercount a budget on a root category.
-9. **Log redaction.** A new money field with a name other than `amount` or `amount_minor`, for example `limit_minor`, is not redacted by `logger.ts`.
+9. **Log redaction.** (`limit_minor`, `spent_minor` and `remaining_minor` are now redacted.) A new money field with a name other than `amount` or `amount_minor`, for example `limit_minor`, is not redacted by `logger.ts`.
 10. **Integer range.** `amount_minor` is a 32-bit `integer`, about 21.4 million major units. A limit column of the same type has the same ceiling.
-11. **Limit races.** `checkAccountLimit` counts and then inserts without a lock. A budgets check in the same style lets two parallel requests pass the limit. A unique index on user and category would stop duplicate budgets for one category, which the count check alone does not.
+11. **Limit races.** (`checkBudgetLimit` runs under a row lock, see section 5.) `checkAccountLimit` counts and then inserts without a lock. A budgets check in the same style lets two parallel requests pass the limit. A unique index on user and category would stop duplicate budgets for one category, which the count check alone does not.
 12. **Scheduling.** The only scheduler is the in-process hourly loop, and it is off in test mode. Any monthly or periodic budget job needs its own `test-*` trigger to be testable.
 13. **Generated artifacts.** A new route changes `src/routeTree.gen.ts`. New messages need `i18n:compile`. A schema change without a generated migration still passes `assertSchemaUpToDate()`, which only counts migrations, and then queries fail *(inferred)*.
 14. **Port 3000.** `pnpm run check` fails at the E2E step while a dev server is running.

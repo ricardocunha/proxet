@@ -191,4 +191,25 @@ describe("env validation", () => {
       /BILLING_FREE_MAX_ACCOUNTS/,
     );
   });
+
+  it("validates the budget limit and engine URL config", () => {
+    const defaults = validateEnv({});
+    expect(defaults.billing.freeMaxBudgets).toBe(3);
+    expect(defaults.budgetEngine.url).toBe("http://127.0.0.1:8001");
+
+    expect(
+      validateEnv({ BILLING_FREE_MAX_BUDGETS: "5" }).billing.freeMaxBudgets,
+    ).toBe(5);
+    expect(() => validateEnv({ BILLING_FREE_MAX_BUDGETS: "0" })).toThrow(
+      /BILLING_FREE_MAX_BUDGETS/,
+    );
+    expect(() => validateEnv({ BILLING_FREE_MAX_BUDGETS: "x" })).toThrow(
+      /BILLING_FREE_MAX_BUDGETS/,
+    );
+
+    expect(
+      validateEnv({ BUDGET_ENGINE_URL: "http://engine.internal:9000/" })
+        .budgetEngine.url,
+    ).toBe("http://engine.internal:9000");
+  });
 });

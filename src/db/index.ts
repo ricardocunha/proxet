@@ -11,6 +11,13 @@ import { logger } from "#/server/logger";
 /** Canonical DB type — PGlite databases are query-API compatible. */
 export type Db = NodePgDatabase<typeof schema>;
 
+/** A transaction handle from `db.transaction`. */
+export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/** Either the database or a transaction handle: helpers that may run inside
+ * a caller's transaction take this. */
+export type DbOrTx = Db | Tx;
+
 async function createDb(): Promise<Db> {
   // TEST_MODE wins over DATABASE_URL: tests must be hermetic and never
   // touch a real database, whatever the local .env says.

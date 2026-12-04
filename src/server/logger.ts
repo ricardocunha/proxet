@@ -8,24 +8,35 @@ import { getRequestContext } from "#/server/request-context";
 // log financial contents" rule — the primary defense is not passing
 // descriptions/amounts/receipt data to the logger in the first place.
 
+/** Redaction config of the root logger, exported so tests can build a
+ * logger with the same rules. Keys are redacted at the top level and one
+ * level deep. */
+export const LOG_REDACT = {
+  paths: [
+    "email",
+    "*.email",
+    "password",
+    "*.password",
+    "description",
+    "*.description",
+    "amount",
+    "*.amount",
+    "amount_minor",
+    "*.amount_minor",
+    "limit_minor",
+    "*.limit_minor",
+    "spent_minor",
+    "*.spent_minor",
+    "remaining_minor",
+    "*.remaining_minor",
+  ],
+  censor: "[redacted]",
+};
+
 const rootLogger = pino({
   level: env.observability.logLevel,
   base: undefined,
-  redact: {
-    paths: [
-      "email",
-      "*.email",
-      "password",
-      "*.password",
-      "description",
-      "*.description",
-      "amount",
-      "*.amount",
-      "amount_minor",
-      "*.amount_minor",
-    ],
-    censor: "[redacted]",
-  },
+  redact: LOG_REDACT,
 });
 
 /**

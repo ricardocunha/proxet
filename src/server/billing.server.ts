@@ -1,5 +1,6 @@
 import { count, eq } from "drizzle-orm";
-import { db as defaultDb, schema } from "#/db";
+import { db as defaultDb, schema, type DbOrTx } from "#/db";
+import { getMonthlyScanCount } from "#/server/ai-usage.server";
 import { env } from "#/server/env";
 import { getLogger } from "#/server/logger";
 
@@ -18,6 +19,8 @@ export interface Entitlements {
   /** null = unlimited. */
   maxAccounts: number | null;
   scansPerMonth: number;
+  /** null = unlimited. */
+  maxBudgets: number | null;
 }
 
 /**
@@ -33,18 +36,20 @@ export function entitlementsForPlan(plan: Plan): Entitlements {
       plan,
       maxAccounts: null,
       scansPerMonth: env.billing.proScansPerMonth,
+      maxBudgets: null,
     };
   }
   return {
     plan: "free",
     maxAccounts: env.billing.freeMaxAccounts,
     scansPerMonth: env.ai.freeScansPerMonth,
+    maxBudgets: env.billing.freeMaxBudgets,
   };
 }
 
 export async function getSubscription(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<typeof schema.subscriptions.$inferSelect | null> {
   const rows = await db
     .select()
@@ -58,7 +63,7 @@ export async function getSubscription(
  * entitled. No subscription row means free. */
 export async function getEffectivePlan(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<Plan> {
   const sub = await getSubscription(userId, db);
   if (sub && sub.plan === "pro" && ENTITLED_STATUSES.has(sub.status)) {
@@ -69,7 +74,7 @@ export async function getEffectivePlan(
 
 export async function getEntitlements(
   userId: string,
-  db: Db = defaultDb,
+  db: DbOrTx = defaultDb,
 ): Promise<Entitlements> {
   return entitlementsForPlan(await getEffectivePlan(userId, db));
 }
@@ -103,6 +108,102 @@ export async function checkAccountLimit(
       code: "account_limit_reached",
       limit: entitlements.maxAccounts,
       error: `Free plan is limited to ${entitlements.maxAccounts} accounts. Upgrade to Pro for unlimited accounts.`,
+    };
+  }
+  return { allowed: true };
+}
+
+export interface BillingStatus {
+  billingEnabled: boolean;
+  plan: Plan;
+  /** Raw Stripe status of the mirrored subscription, if any. */
+  subscriptionStatus: string | null;
+  /** ISO date the current paid period ends (renews or expires), if known. */
+  currentPeriodEnd: string | null;
+  /** True when a Stripe customer exists, i.e. the portal is reachable. */
+  hasStripeCustomer: boolean;
+  entitlements: {
+    maxAccounts: number | null;
+    scansPerMonth: number;
+    /** null = unlimited. */
+    maxBudgets: number | null;
+  };
+  usage: {
+    scansUsed: number;
+    accountsUsed: number;
+    budgetsUsed: number;
+  };
+}
+
+/** Current plan, entitlements and usage for the billing page. */
+export async function getBillingStatusForUser(
+  userId: string,
+  db: Db = defaultDb,
+): Promise<BillingStatus> {
+  const [entitlements, subscription, scansUsed, accountRows, budgetRows] =
+    await Promise.all([
+      getEntitlements(userId, db),
+      getSubscription(userId, db),
+      getMonthlyScanCount(userId, db),
+      db
+        .select({ count: count() })
+        .from(schema.accounts)
+        .where(eq(schema.accounts.user_id, userId)),
+      db
+        .select({ count: count() })
+        .from(schema.budgets)
+        .where(eq(schema.budgets.user_id, userId)),
+    ]);
+
+  return {
+    billingEnabled: env.billing.enabled,
+    plan: entitlements.plan,
+    subscriptionStatus: subscription?.status ?? null,
+    currentPeriodEnd: subscription?.current_period_end?.toISOString() ?? null,
+    hasStripeCustomer: Boolean(subscription?.stripe_customer_id),
+    entitlements: {
+      maxAccounts: entitlements.maxAccounts,
+      scansPerMonth: entitlements.scansPerMonth,
+      maxBudgets: entitlements.maxBudgets,
+    },
+    usage: {
+      scansUsed,
+      accountsUsed: accountRows[0]?.count ?? 0,
+      budgetsUsed: budgetRows[0]?.count ?? 0,
+    },
+  };
+}
+
+export type BudgetLimitResult =
+  | { allowed: true }
+  | {
+      allowed: false;
+      code: "budget_limit_reached";
+      /** Echoed to the client so the UI can localize the message. */
+      limit: number;
+      error: string;
+    };
+
+/** Gate for budget creation: free plan allows up to freeMaxBudgets. Mirrors
+ * checkAccountLimit — budgets above the limit after a downgrade stay; only
+ * creating new ones is blocked. Pass the transaction handle when the count
+ * must hold until the insert (see createBudgetForUser). */
+export async function checkBudgetLimit(
+  userId: string,
+  db: DbOrTx = defaultDb,
+): Promise<BudgetLimitResult> {
+  const entitlements = await getEntitlements(userId, db);
+  if (entitlements.maxBudgets === null) return { allowed: true };
+  const rows = await db
+    .select({ count: count() })
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId));
+  if ((rows[0]?.count ?? 0) >= entitlements.maxBudgets) {
+    return {
+      allowed: false,
+      code: "budget_limit_reached",
+      limit: entitlements.maxBudgets,
+      error: `Free plan is limited to ${entitlements.maxBudgets} budgets. Upgrade to Pro for unlimited budgets.`,
     };
   }
   return { allowed: true };
