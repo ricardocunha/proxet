@@ -6,6 +6,7 @@ import { isEmailVerified, requireUserId } from "#/server/session";
 import { matchRule, type RuleRow } from "#/server/imports.functions";
 import { categorizeDescription, isAIVisible } from "#/server/ai";
 import { checkSpendCap } from "#/server/ai-usage.server";
+import { scheduleBudgetAlertCheck } from "#/server/budget-alerts.server";
 
 
 const transactionCountsSchema = z.object({
@@ -292,6 +293,7 @@ export const applyRuleToExisting = createServerFn({ method: "POST" })
         );
       updated++;
     }
+    if (updated > 0) scheduleBudgetAlertCheck(userId);
     return { success: true, updated };
   });
 
@@ -491,6 +493,7 @@ export const reCategorizeTransactions = createServerFn({ method: "POST" })
       }));
       await db.insert(schema.categorization_rules).values(aiRulesInsert);
     }
+    if (updated > 0) scheduleBudgetAlertCheck(userId);
 
     return { updated, aiCategorized, skipped };
   });
