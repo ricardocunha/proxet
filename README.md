@@ -24,6 +24,10 @@ The budget engine (Python 3.12, needs [uv](https://docs.astral.sh/uv/)) is a
 separate service: `pnpm run engine` serves it on 127.0.0.1:8001 (`--port`,
 `--host` to override) and `pnpm run test:py` runs its checks. See
 [docs/architecture/budget-engine.md](docs/architecture/budget-engine.md).
+The Node app finds it at `BUDGET_ENGINE_URL` (default
+`http://127.0.0.1:8001`); `BILLING_FREE_MAX_BUDGETS` (default 3) sets the
+free-plan budget limit. If the engine is down, the budgets overview shows
+limits without spent figures.
 
 `pnpm run check` runs typecheck, lint, unit tests and E2E tests together.
 Project conventions are documented in [CLAUDE.md](CLAUDE.md) (identical to

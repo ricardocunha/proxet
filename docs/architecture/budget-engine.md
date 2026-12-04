@@ -40,4 +40,4 @@ flowchart LR
 - **Iterative ancestor walk, not recursive subtree expansion.** The recursive version raised `RecursionError` on parent loops and on a 2,000-deep chain. The walk stops at null, an unknown id or an already visited id, so loops terminate.
 - **Error details without input values.** A 422 body cannot echo payload data.
 
-See `docs/flows/evaluate-budgets.md` for the calculation.
+See `docs/flows/evaluate-budgets.md` for the calculation and `docs/flows/budgets-overview.md` for the Node-side flow.
