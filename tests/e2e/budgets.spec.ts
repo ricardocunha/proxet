@@ -442,4 +442,25 @@ test.describe("Budgets page", () => {
     await expect(budgetRow(page, categoryName)).toHaveCount(0);
     await expect(page.getByText("1 of 3 budgets")).toBeVisible();
   });
+
+  test("demo route prepares the budgets demo", async ({ page }) => {
+    await page.goto("/test-demo-budgets");
+    await expect(page).toHaveURL("/budgets");
+
+    await expect(page.getByRole("table").getByRole("row")).toHaveCount(4);
+    await expect(cell(page, "Groceries", "spent")).toHaveText("530.00 PLN");
+    await expect(cell(page, "Groceries", "left")).toHaveText(
+      "Over by 30.00 PLN",
+    );
+    await expect(
+      budgetRow(page, "Groceries").getByText("Over budget", { exact: true }),
+    ).toBeVisible();
+    await expect(cell(page, "Transport", "spent")).toHaveText("120.00 PLN");
+    await expect(cell(page, "Transport", "left")).toHaveText("280.00 PLN");
+    await expect(cell(page, "Entertainment", "spent")).toHaveText("0.00 PLN");
+    await expect(page.getByText("3 of 3 budgets")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Upgrade to Pro" }),
+    ).toHaveAttribute("href", "/billing");
+  });
 });
