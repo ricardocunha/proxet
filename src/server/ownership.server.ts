@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db, schema } from "#/db";
+import { db as defaultDb, schema, type DbOrTx } from "#/db";
 
 //
 // Shared ownership checks for every user-scoped entity type. The rule for all
@@ -21,12 +21,14 @@ export type OwnedEntity = keyof typeof OWNED_TABLES;
 
 /**
  * True when the entity row exists AND belongs to `userId` — a single query,
- * so a foreign row is indistinguishable from a missing one.
+ * so a foreign row is indistinguishable from a missing one. `db` may be a
+ * transaction handle.
  */
 export async function ownedEntityExists(
   entity: OwnedEntity,
   userId: string,
   id: string,
+  db: DbOrTx = defaultDb,
 ): Promise<boolean> {
   const table = OWNED_TABLES[entity];
   const rows = await db
