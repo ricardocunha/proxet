@@ -9,6 +9,7 @@ import {
   getMonthlyUsageSummary,
 } from "#/server/ai-usage.server";
 import { decimalToMinor, formatMinor } from "#/lib/money";
+import { scheduleBudgetAlertCheck } from "#/server/budget-alerts.server";
 import {
   MAX_RECEIPT_IMAGES,
   MAX_RECEIPT_IMAGE_BYTES,
@@ -567,6 +568,7 @@ export const saveReceiptAndLink = createServerFn({ method: "POST" })
       }
       transaction = transaction[0];
     }
+    scheduleBudgetAlertCheck(userId);
 
     return {
       success: true,

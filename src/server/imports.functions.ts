@@ -5,6 +5,7 @@ import { db, schema } from "#/db";
 import { isEmailVerified, requireUserId } from "#/server/session";
 import { categorizeDescription, isAIVisible } from "#/server/ai";
 import { checkSpendCap } from "#/server/ai-usage.server";
+import { scheduleBudgetAlertCheck } from "#/server/budget-alerts.server";
 import { formatMinor, parseAmountToMinor } from "#/lib/money";
 import {
   MAX_IMPORT_FILE_BYTES,
@@ -1109,6 +1110,10 @@ async function* streamConfirmImport(
       }
     }
   }
+
+  // Every write above has finished: start the over-budget check without
+  // waiting for it.
+  if (insertRows.length > 0) scheduleBudgetAlertCheck(userId);
 
   yield {
     type: "complete",

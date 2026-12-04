@@ -92,6 +92,13 @@ async function seedFullUser(userId: string) {
     category_id: `${userId}-cat`,
     limit_minor: 50000,
   });
+  await db.insert(schema.budget_notifications).values({
+    id: `${userId}-budget-notification`,
+    user_id: userId,
+    budget_id: `${userId}-budget`,
+    month: "2026-07",
+    outcome: "sent",
+  });
   return { imageKey };
 }
 
@@ -137,6 +144,13 @@ describe("compliance: data export", () => {
       category_id: `${userId}-cat`,
       limit_minor: 50000,
     });
+    expect(json.budgetNotifications).toHaveLength(1);
+    expect(json.budgetNotifications[0]).toMatchObject({
+      id: `${userId}-budget-notification`,
+      budget_id: `${userId}-budget`,
+      month: "2026-07",
+      outcome: "sent",
+    });
 
     const txnCsv = strFromU8(files["transactions.csv"]);
     expect(txnCsv).toContain('"Grocery store"');
@@ -181,6 +195,7 @@ describe("compliance: account hard delete", () => {
       db.select().from(schema.ai_usage).where(eq(schema.ai_usage.user_id, userId)),
       db.select().from(schema.subscriptions).where(eq(schema.subscriptions.user_id, userId)),
       db.select().from(schema.budgets).where(eq(schema.budgets.user_id, userId)),
+      db.select().from(schema.budget_notifications).where(eq(schema.budget_notifications.user_id, userId)),
     ]);
     for (const rows of remaining) {
       expect.soft(rows).toHaveLength(0);

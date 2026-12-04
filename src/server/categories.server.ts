@@ -98,6 +98,25 @@ export async function deleteCategoryForUser(
       ),
     );
 
+  // Delete the ledger rows of those budgets first: they reference budgets.
+  await db.delete(schema.budget_notifications).where(
+    and(
+      eq(schema.budget_notifications.user_id, userId),
+      inArray(
+        schema.budget_notifications.budget_id,
+        db
+          .select({ id: schema.budgets.id })
+          .from(schema.budgets)
+          .where(
+            and(
+              inArray(schema.budgets.category_id, allIdsToDelete),
+              eq(schema.budgets.user_id, userId),
+            ),
+          ),
+      ),
+    ),
+  );
+
   // Delete budgets on any of these categories. With a reassignment target
   // they are not moved: the target may already have its own budget.
   await db

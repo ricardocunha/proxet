@@ -272,6 +272,42 @@ export const budgets = pgTable(
   ],
 );
 
+export const budget_notification_outcome = pgEnum(
+  "budget_notification_outcome",
+  ["sent", "suppressed", "no_recipient"],
+);
+
+// Budget notification ledger (docs/design/budgets.md section 4): one row per
+// budget per UTC month once the over-budget case was handled, whether the
+// email was sent, suppressed by a budget write, or had no verified recipient.
+// The unique index on (budget_id, month) is the "at most one email per
+// budget per month" rule. Deletes are explicit (hardDeleteUser,
+// deleteCategoryForUser), as for budgets.
+export const budget_notifications = pgTable(
+  "budget_notifications",
+  {
+    id: text("id").primaryKey(),
+    user_id: text("user_id")
+      .notNull()
+      .references(() => users.id),
+    budget_id: text("budget_id")
+      .notNull()
+      .references(() => budgets.id),
+    /** `YYYY-MM`, the UTC month the row covers. */
+    month: text("month").notNull(),
+    outcome: budget_notification_outcome("outcome").notNull(),
+    created_at: timestamp("created_at", { withTimezone: true, mode: "date" })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("budget_notifications_budget_month_idx").on(
+      t.budget_id,
+      t.month,
+    ),
+  ],
+);
+
 // Local mirror of Stripe subscription state, one row per user (no row =
 // free plan). Written exclusively by the verified Stripe webhook handler and
 // the TEST_MODE plan-override route — never by user-facing server functions.

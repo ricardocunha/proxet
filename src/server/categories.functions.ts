@@ -2,6 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { eq, and, asc, count, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db, schema } from "#/db";
+import { scheduleBudgetAlertCheck } from "#/server/budget-alerts.server";
 import { deleteCategoryForUser } from "#/server/categories.server";
 import { requireUserId } from "#/server/session";
 
@@ -215,6 +216,8 @@ export const updateCategory = createServerFn({ method: "POST" })
           eq(schema.categories.user_id, userId),
         ),
       );
+    // Moving a category changes which budgets its spending rolls up into.
+    scheduleBudgetAlertCheck(userId);
 
     return { success: true };
   });
@@ -223,5 +226,11 @@ export const deleteCategory = createServerFn({ method: "POST" })
   .inputValidator(deleteCategorySchema)
   .handler(async ({ data }) => {
     const userId = await requireUserId();
-    return deleteCategoryForUser(userId, data);
+    const result = await deleteCategoryForUser(userId, data);
+    // Reassigned transactions can push the target's budgets over; a plain
+    // delete only uncategorizes, which cannot raise spending.
+    if ("success" in result && data.reassignToCategoryId) {
+      scheduleBudgetAlertCheck(userId);
+    }
+    return result;
   });

@@ -13,6 +13,7 @@ import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as TestSetPlanRouteImport } from './routes/test-set-plan'
 import { Route as TestSeedAiUsageRouteImport } from './routes/test-seed-ai-usage'
 import { Route as TestRunSweepRouteImport } from './routes/test-run-sweep'
+import { Route as TestRunBudgetSweepRouteImport } from './routes/test-run-budget-sweep'
 import { Route as TestEmailsRouteImport } from './routes/test-emails'
 import { Route as TestCreateUserRouteImport } from './routes/test-create-user'
 import { Route as TestBackdateRouteImport } from './routes/test-backdate'
@@ -62,6 +63,11 @@ const TestSeedAiUsageRoute = TestSeedAiUsageRouteImport.update({
 const TestRunSweepRoute = TestRunSweepRouteImport.update({
   id: '/test-run-sweep',
   path: '/test-run-sweep',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TestRunBudgetSweepRoute = TestRunBudgetSweepRouteImport.update({
+  id: '/test-run-budget-sweep',
+  path: '/test-run-budget-sweep',
   getParentRoute: () => rootRouteImport,
 } as any)
 const TestEmailsRoute = TestEmailsRouteImport.update({
@@ -231,6 +237,7 @@ export interface FileRoutesByFullPath {
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
   '/test-emails': typeof TestEmailsRoute
+  '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
   '/test-seed-ai-usage': typeof TestSeedAiUsageRoute
   '/test-set-plan': typeof TestSetPlanRoute
@@ -266,6 +273,7 @@ export interface FileRoutesByTo {
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
   '/test-emails': typeof TestEmailsRoute
+  '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
   '/test-seed-ai-usage': typeof TestSeedAiUsageRoute
   '/test-set-plan': typeof TestSetPlanRoute
@@ -303,6 +311,7 @@ export interface FileRoutesById {
   '/test-backdate': typeof TestBackdateRoute
   '/test-create-user': typeof TestCreateUserRoute
   '/test-emails': typeof TestEmailsRoute
+  '/test-run-budget-sweep': typeof TestRunBudgetSweepRoute
   '/test-run-sweep': typeof TestRunSweepRoute
   '/test-seed-ai-usage': typeof TestSeedAiUsageRoute
   '/test-set-plan': typeof TestSetPlanRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/test-backdate'
     | '/test-create-user'
     | '/test-emails'
+    | '/test-run-budget-sweep'
     | '/test-run-sweep'
     | '/test-seed-ai-usage'
     | '/test-set-plan'
@@ -375,6 +385,7 @@ export interface FileRouteTypes {
     | '/test-backdate'
     | '/test-create-user'
     | '/test-emails'
+    | '/test-run-budget-sweep'
     | '/test-run-sweep'
     | '/test-seed-ai-usage'
     | '/test-set-plan'
@@ -411,6 +422,7 @@ export interface FileRouteTypes {
     | '/test-backdate'
     | '/test-create-user'
     | '/test-emails'
+    | '/test-run-budget-sweep'
     | '/test-run-sweep'
     | '/test-seed-ai-usage'
     | '/test-set-plan'
@@ -448,6 +460,7 @@ export interface RootRouteChildren {
   TestBackdateRoute: typeof TestBackdateRoute
   TestCreateUserRoute: typeof TestCreateUserRoute
   TestEmailsRoute: typeof TestEmailsRoute
+  TestRunBudgetSweepRoute: typeof TestRunBudgetSweepRoute
   TestRunSweepRoute: typeof TestRunSweepRoute
   TestSeedAiUsageRoute: typeof TestSeedAiUsageRoute
   TestSetPlanRoute: typeof TestSetPlanRoute
@@ -484,6 +497,13 @@ declare module '@tanstack/react-router' {
       path: '/test-run-sweep'
       fullPath: '/test-run-sweep'
       preLoaderRoute: typeof TestRunSweepRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/test-run-budget-sweep': {
+      id: '/test-run-budget-sweep'
+      path: '/test-run-budget-sweep'
+      fullPath: '/test-run-budget-sweep'
+      preLoaderRoute: typeof TestRunBudgetSweepRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/test-emails': {
@@ -768,6 +788,7 @@ const rootRouteChildren: RootRouteChildren = {
   TestBackdateRoute: TestBackdateRoute,
   TestCreateUserRoute: TestCreateUserRoute,
   TestEmailsRoute: TestEmailsRoute,
+  TestRunBudgetSweepRoute: TestRunBudgetSweepRoute,
   TestRunSweepRoute: TestRunSweepRoute,
   TestSeedAiUsageRoute: TestSeedAiUsageRoute,
   TestSetPlanRoute: TestSetPlanRoute,

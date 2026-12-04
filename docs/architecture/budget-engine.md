@@ -2,7 +2,9 @@
 
 A second process next to the Node app: a stateless Python 3.12 service (managed by uv) in `services/budget-engine/`. It takes one user's categories, budgets and transactions for one month and returns, per budget, the spent amount, remaining amount, status and whether to notify. Contract v1 is in `docs/design/budgets.md` section 3. Why Python: `docs/adr/0001-python-budget-engine.md`.
 
-The Node app calls it from `src/server/budget-engine.server.ts` (`evaluateBudgets`, with the request built by `buildEngineRequest`), used by `getBudgetsOverviewForUser` in `src/server/budgets.server.ts`. The client never throws: a timeout (default 2000 ms), a network error, a non-200 status, a bad body, or a response whose month or budget ids do not match the request all mean "engine unavailable", and the overview then returns limits with null figures. Budget create, update and delete do not call the engine.
+The Node app calls it from `src/server/budget-engine.server.ts` (`evaluateBudgets`, with the request built by `buildEngineRequest`), used by `getBudgetsOverviewForUser` in `src/server/budgets.server.ts`, by `checkBudgetAlerts` in `src/server/budget-alerts.server.ts` and by `suppressIfOver` in `budgets.server.ts`. The client never throws: a timeout (default 2000 ms), a network error, a non-200 status, a bad body, or a response whose month or budget ids do not match the request all mean "engine unavailable", and the overview then returns limits with null figures. Budget delete does not call the engine. Budget create and update call it only through `suppressIfOver`, which makes one engine call every time, even in a month with no spending.
+
+`notified_budget_ids` has two sources. `checkBudgetAlerts` fills it with the budget ids that have a `budget_notifications` row for the month, whatever the outcome. `getBudgetsOverviewForUser` and `suppressIfOver` send `[]`. The engine's `notify` is advice: the real "one per budget per month" guard is the conflict-guarded insert into the ledger (`docs/flows/budget-alerts.md`).
 
 ```mermaid
 flowchart LR
