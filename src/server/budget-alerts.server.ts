@@ -1,5 +1,5 @@
 import { and, eq } from "drizzle-orm";
-import { db as defaultDb, schema } from "#/db";
+import { db as defaultDb, schema, type Db } from "#/db";
 import { formatMoney } from "#/lib/money";
 import { m } from "#/paraglide/messages";
 import {
@@ -10,6 +10,7 @@ import {
 import { utcMonth, type BudgetDeps } from "#/server/budgets.server";
 import { sendEmail as defaultSendEmail, type EmailMessage } from "#/server/email";
 import { env } from "#/server/env";
+import { getLogger } from "#/server/logger";
 
 //
 // Over-budget email (docs/design/budgets.md section 5, "Email flow"): at most
@@ -75,16 +76,30 @@ export async function checkBudgetAlerts(
   const response: EngineResponse = result.response;
   summary.evaluated = response.results.length;
 
-  for (const budget of response.results) {
-    if (!budget.notify) continue;
+  const notify = response.results.filter((budget) => budget.notify);
+  if (notify.length === 0) return summary;
+
+  // Known before the claim, so the claim writes the final outcome in one
+  // conflict-guarded insert.
+  const [user] = await db
+    .select({
+      email: schema.users.email,
+      verifiedAt: schema.users.email_verified_at,
+    })
+    .from(schema.users)
+    .where(eq(schema.users.id, userId));
+  const recipient = user?.email && user.verifiedAt ? user.email : null;
+
+  for (const budget of notify) {
+    const ledgerId = crypto.randomUUID();
     const claimed = await db
       .insert(schema.budget_notifications)
       .values({
-        id: crypto.randomUUID(),
+        id: ledgerId,
         user_id: userId,
         budget_id: budget.budget_id,
         month,
-        outcome: "sent",
+        outcome: recipient ? "sent" : "no_recipient",
       })
       .onConflictDoNothing({
         target: [
@@ -95,41 +110,64 @@ export async function checkBudgetAlerts(
       .returning({ id: schema.budget_notifications.id });
     if (claimed.length === 0) continue;
     summary.claimed++;
+    if (!recipient) continue;
 
-    const [user] = await db
-      .select({ email: schema.users.email })
-      .from(schema.users)
-      .where(eq(schema.users.id, userId));
-    const [category] = await db
-      .select({ name: schema.categories.name })
-      .from(schema.budgets)
-      .innerJoin(
-        schema.categories,
-        and(
-          eq(schema.categories.id, schema.budgets.category_id),
-          eq(schema.categories.user_id, userId),
-        ),
-      )
-      .where(
-        and(
-          eq(schema.budgets.id, budget.budget_id),
-          eq(schema.budgets.user_id, userId),
-        ),
+    try {
+      await send(await overBudgetEmail(recipient, userId, month, budget, db));
+      summary.sent++;
+    } catch (error) {
+      // Release the claim so the next check or sweep retries.
+      await db
+        .delete(schema.budget_notifications)
+        .where(eq(schema.budget_notifications.id, ledgerId));
+      getLogger().error(
+        { err: error, userId, budgetId: budget.budget_id, month },
+        "over-budget email failed",
       );
-    const currency = m.analytics_currency();
-    await send({
-      to: user.email!,
-      subject: m.email_budget_over_subject({ category: category.name }),
-      text: m.email_budget_over_body({
-        category: category.name,
-        month,
-        limit: formatMoney(budget.limit_minor, currency),
-        spent: formatMoney(budget.spent_minor, currency),
-        over: formatMoney(budget.spent_minor - budget.limit_minor, currency),
-        link: `${env.email.baseUrl}/budgets`,
-      }),
-    });
-    summary.sent++;
+    }
   }
   return summary;
+}
+
+type BudgetResult = EngineResponse["results"][number];
+
+/** The email for one over budget. Text only from m.*; amounts formatted with
+ * formatMinor and the currency label; never a transaction description. */
+async function overBudgetEmail(
+  to: string,
+  userId: string,
+  month: string,
+  budget: BudgetResult,
+  db: Db,
+): Promise<EmailMessage> {
+  const [category] = await db
+    .select({ name: schema.categories.name })
+    .from(schema.budgets)
+    .innerJoin(
+      schema.categories,
+      and(
+        eq(schema.categories.id, schema.budgets.category_id),
+        eq(schema.categories.user_id, userId),
+      ),
+    )
+    .where(
+      and(
+        eq(schema.budgets.id, budget.budget_id),
+        eq(schema.budgets.user_id, userId),
+      ),
+    );
+  if (!category) throw new Error("budget or category no longer exists");
+  const currency = m.analytics_currency();
+  return {
+    to,
+    subject: m.email_budget_over_subject({ category: category.name }),
+    text: m.email_budget_over_body({
+      category: category.name,
+      month,
+      limit: formatMoney(budget.limit_minor, currency),
+      spent: formatMoney(budget.spent_minor, currency),
+      over: formatMoney(budget.spent_minor - budget.limit_minor, currency),
+      link: `${env.email.baseUrl}/budgets`,
+    }),
+  };
 }
