@@ -235,3 +235,89 @@ def test_ac8_within_and_not_notified_does_not_notify():
 def test_ac8_unrelated_notified_id_changes_nothing():
     assert _notify(1_001, ["some-other-budget"]) is True
     assert _notify(500, ["some-other-budget"]) is False
+
+
+# AC10: ignored rows
+
+
+def test_ac10_null_category_row_adds_nothing():
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food")],
+        transactions=[row(None, -5_000), row("food", -10)],
+    )
+    assert run(body)["results"][0]["spent_minor"] == 10
+
+
+def test_ac10_unknown_category_row_adds_nothing():
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food")],
+        transactions=[row("deleted-category", -5_000), row("food", -10)],
+    )
+    assert run(body)["results"][0]["spent_minor"] == 10
+
+
+def test_ac10_dangling_parent_makes_a_root():
+    body = payload(
+        categories=[category("orphan", "not-in-request"), category("kid", "orphan")],
+        budgets=[budget("b-orphan", "orphan"), budget("b-kid", "kid")],
+        transactions=[row("kid", -40), row("orphan", -2), row("not-in-request", -999)],
+    )
+    spent = {k: v["spent_minor"] for k, v in results_by_id(body).items()}
+    assert spent == {"b-orphan": 42, "b-kid": 40}
+
+
+# AC11: malformed trees terminate
+
+
+def _spent(categories: list[dict], expenses: dict[str, int]) -> dict[str, int]:
+    body = payload(
+        categories=categories,
+        budgets=[budget(f"b-{c['id']}", c["id"], 10**9) for c in categories],
+        transactions=[row(cid, -amount) for cid, amount in expenses.items()],
+    )
+    return {k.removeprefix("b-"): v["spent_minor"] for k, v in results_by_id(body).items()}
+
+
+def test_ac11_two_node_loop_each_includes_the_other():
+    spent = _spent([category("A", "B"), category("B", "A")], {"A": 3, "B": 5})
+    assert spent == {"A": 8, "B": 8}
+
+
+def test_ac11_self_parented_category_has_only_itself_in_its_ancestry():
+    spent = _spent([category("S", "S"), category("T", "S")], {"S": 1, "T": 20})
+    assert spent == {"S": 21, "T": 20}
+
+
+def test_ac11_three_node_loop_with_a_tail():
+    categories = [
+        category("P", "Q"),
+        category("Q", "R"),
+        category("R", "P"),
+        category("T1", "P"),
+        category("T2", "T1"),
+    ]
+    expenses = {"P": 1, "Q": 10, "R": 100, "T1": 1_000, "T2": 10_000}
+    assert _spent(categories, expenses) == {
+        "P": 11_111,
+        "Q": 11_111,
+        "R": 11_111,
+        "T1": 11_000,
+        "T2": 10_000,
+    }
+
+
+def deep_chain(depth: int = 2_000) -> dict:
+    categories = [category("n0")] + [category(f"n{i}", f"n{i - 1}") for i in range(1, depth)]
+    return payload(
+        categories=categories,
+        budgets=[budget("b-root", "n0", 100)],
+        transactions=[row(f"n{depth - 1}", -250)],
+    )
+
+
+def test_ac11_two_thousand_deep_chain_counts_the_leaf():
+    [result] = run(deep_chain())["results"]
+    assert result["spent_minor"] == 250
+    assert result["status"] == "over"
