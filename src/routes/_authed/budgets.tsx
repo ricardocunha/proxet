@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -44,6 +44,8 @@ function budgetErrorMessage(result: BudgetResult): string | null {
       return m.budgets_error_not_found();
     case "budget_exists":
       return m.budgets_error_exists();
+    case "budget_limit_reached":
+      return m.budgets_limit_reached({ limit: result.limit ?? 0 });
     default:
       return m.budgets_error_generic();
   }
@@ -138,6 +140,7 @@ function BudgetsPage() {
 
   const maxBudgets = billing?.entitlements.maxBudgets ?? null;
   const budgetsUsed = billing?.usage.budgetsUsed ?? 0;
+  const limitReached = maxBudgets !== null && budgetsUsed >= maxBudgets;
 
   const saveLimit = async (id: string, limit: string) => {
     try {
@@ -182,7 +185,13 @@ function BudgetsPage() {
       </header>
 
       <main className="page-wrap py-8 space-y-6">
-        {billing && (
+        {/* A budget_limit_reached result from a race shows in the form; the
+            mutation then refreshes billing status and this section replaces
+            the form. */}
+        {billing && limitReached && maxBudgets !== null && (
+          <LimitReached limit={maxBudgets} />
+        )}
+        {billing && !limitReached && (
           <AddBudgetForm
             options={options}
             onCreate={async (data) => {
@@ -208,6 +217,17 @@ function BudgetsPage() {
         )}
       </main>
     </div>
+  );
+}
+
+function LimitReached({ limit }: { limit: number }) {
+  return (
+    <section className="island-shell rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <p className="text-sm">{m.budgets_limit_reached({ limit })}</p>
+      <Button asChild>
+        <Link to="/billing">{m.budgets_upgrade_link()}</Link>
+      </Button>
+    </section>
   );
 }
 
