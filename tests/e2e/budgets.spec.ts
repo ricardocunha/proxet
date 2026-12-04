@@ -404,4 +404,42 @@ test.describe("Budgets page", () => {
     await expect(budgetRow(page, "Shopping")).toBeVisible();
     await expect(page.getByText("4 budgets (unlimited)")).toBeVisible();
   });
+
+  test("deleting a category removes its budget", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    const categoryName = `Budget Cat ${crypto.randomUUID().slice(0, 8)}`;
+    await page.goto("/categories");
+    await page.getByRole("button", { name: "Add Category" }).click();
+    await page.getByLabel("Name").fill(categoryName);
+    await page.getByRole("button", { name: "Create Category" }).click();
+    await expect(
+      page.getByRole("row").filter({ hasText: categoryName }),
+    ).toBeVisible();
+
+    await page.goto("/budgets");
+    await addBudget(page, "Groceries", "100");
+    await expect(page.getByText("1 of 3 budgets")).toBeVisible();
+    await addBudget(page, categoryName, "75");
+    await expect(cell(page, categoryName, "limit")).toHaveText("75.00 PLN");
+    await expect(page.getByText("2 of 3 budgets")).toBeVisible();
+
+    await page.goto("/categories");
+    await page
+      .getByRole("row")
+      .filter({ hasText: categoryName })
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await page
+      .getByRole("alertdialog", { name: "Delete Category" })
+      .getByRole("button", { name: "Delete" })
+      .click();
+    await expect(page.locator("main").getByText(categoryName)).toBeHidden();
+
+    await page.goto("/budgets");
+    await expect(budgetRow(page, "Groceries")).toBeVisible();
+    await expect(budgetRow(page, categoryName)).toHaveCount(0);
+    await expect(page.getByText("1 of 3 budgets")).toBeVisible();
+  });
 });
