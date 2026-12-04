@@ -154,9 +154,6 @@ async function suppressIfOver(
   const month = utcMonth(deps.now ?? new Date());
   try {
     const request = await buildEngineRequest(userId, month, db);
-    // No categorized rows this month: nothing is spent, so no budget can be
-    // over, and budget CRUD keeps working with no engine call (section 6).
-    if (request.transactions.length === 0) return;
     const result = await engine(request);
     if (!result.ok) {
       getLogger().warn({ userId }, "budget suppression: engine unavailable");
@@ -184,7 +181,7 @@ async function suppressIfOver(
   } catch (error) {
     getLogger().warn(
       { userId, budgetId, errorType: error instanceof Error ? error.name : typeof error },
-      "budget suppression skipped",
+      "budget suppression failed",
     );
   }
 }
