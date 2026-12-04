@@ -3,6 +3,7 @@
 from fastapi.testclient import TestClient
 
 from budget_engine.app import app
+from tests.design_example import design_example
 
 client = TestClient(app)
 
@@ -27,3 +28,10 @@ def test_ac9_empty_request_returns_200_with_no_results():
     )
     assert response.status_code == 200
     assert response.json() == {"contract_version": 1, "month": "2026-12", "results": []}
+
+
+def test_ac3_design_example_over_http():
+    request, expected = design_example()
+    response = client.post("/v1/evaluate", json=request)
+    assert response.status_code == 200
+    assert response.json() == expected

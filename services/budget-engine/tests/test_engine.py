@@ -5,6 +5,7 @@ import copy
 from budget_engine.engine import evaluate
 from budget_engine.models import EvaluateRequest
 from tests.builders import budget, category, payload, row, run
+from tests.design_example import design_example
 
 # AC9: results order and cardinality
 
@@ -47,3 +48,52 @@ def test_ac14a_evaluate_does_not_mutate_its_input():
     before = copy.deepcopy(request)
     evaluate(request)
     assert request == before
+
+
+# AC3: design example
+
+
+def test_ac3_design_example_through_evaluate():
+    request, expected = design_example()
+    assert run(request) == expected
+
+
+# AC7: status and remaining
+
+
+def test_ac7_exactly_at_limit_is_within():
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 10_000)],
+        transactions=[row("food", -6_000), row("food", -4_000)],
+    )
+    [result] = run(body)["results"]
+    assert result["spent_minor"] == 10_000
+    assert result["remaining_minor"] == 0
+    assert result["status"] == "within"
+
+
+def test_ac7_one_minor_unit_over_is_over():
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 10_000)],
+        transactions=[row("food", -10_001)],
+    )
+    [result] = run(body)["results"]
+    assert result["spent_minor"] == 10_001
+    assert result["remaining_minor"] == -1
+    assert result["status"] == "over"
+
+
+def test_ac7_remaining_is_limit_minus_spent():
+    body = payload(
+        categories=[category("food")],
+        budgets=[budget("b-1", "food", 7_500)],
+        transactions=[row("food", -2_000)],
+    )
+    [result] = run(body)["results"]
+    assert (result["limit_minor"], result["spent_minor"], result["remaining_minor"]) == (
+        7_500,
+        2_000,
+        5_500,
+    )
