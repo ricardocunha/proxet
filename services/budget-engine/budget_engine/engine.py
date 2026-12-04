@@ -9,7 +9,7 @@ def evaluate(request: EvaluateRequest) -> EvaluateResponse:
         spent = -sum(
             row.amount_minor
             for row in request.transactions
-            if row.category_id == budget.category_id
+            if row.amount_minor < 0 and row.category_id == budget.category_id
         )
         results.append(
             BudgetResult(
