@@ -387,7 +387,13 @@ test.describe("Budgets page", () => {
     });
     const sweep = await page.request.post("/test-run-budget-sweep");
     expect(sweep.ok()).toBe(true);
-    expect(await countEmails(page, email, DINING_SUBJECT)).toBe(1);
+    // The check a transaction triggers runs after the response, so a
+    // duplicate could arrive late: the count must stay at 1 for a while,
+    // not just read 1 once.
+    for (let i = 0; i < 6; i++) {
+      expect(await countEmails(page, email, DINING_SUBJECT)).toBe(1);
+      await page.waitForTimeout(250);
+    }
 
     // Pretend the email went out last month: this month is not yet notified.
     const backdate = await page.request.post(
