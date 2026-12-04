@@ -98,6 +98,17 @@ export async function deleteCategoryForUser(
       ),
     );
 
+  // Delete budgets on any of these categories. With a reassignment target
+  // they are not moved: the target may already have its own budget.
+  await db
+    .delete(schema.budgets)
+    .where(
+      and(
+        inArray(schema.budgets.category_id, allIdsToDelete),
+        eq(schema.budgets.user_id, userId),
+      ),
+    );
+
   // Delete all descendant categories first, then the target
   await db
     .delete(schema.categories)
