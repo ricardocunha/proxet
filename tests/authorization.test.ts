@@ -19,6 +19,7 @@ const ids: Record<OwnedEntity, string> = {
   rule: "authz-rule-a",
   receipt: "authz-rcpt-a",
   importBatch: "authz-batch-a",
+  budget: "authz-budget-a",
 };
 
 beforeAll(async () => {
@@ -63,10 +64,20 @@ beforeAll(async () => {
     user_id: userA,
     transaction_id: ids.transaction,
   });
+  await db.insert(schema.budgets).values({
+    id: ids.budget,
+    user_id: userA,
+    category_id: ids.category,
+    limit_minor: 50000,
+  });
 });
 
 describe("cross-tenant authorization", () => {
   const entities = Object.keys(OWNED_TABLES) as OwnedEntity[];
+
+  it("budgets are an owned entity type", () => {
+    expect(OWNED_TABLES.budget).toBe(schema.budgets);
+  });
 
   it("owner sees their own row for every entity type", async () => {
     for (const entity of entities) {
