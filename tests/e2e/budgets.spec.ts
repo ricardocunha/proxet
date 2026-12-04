@@ -373,4 +373,35 @@ test.describe("Budgets page", () => {
       .poll(() => countEmails(page, email, DINING_SUBJECT))
       .toBe(2);
   });
+
+  test("free plan stops at 3 budgets; Pro allows more", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await addBudget(page, "Groceries", "100");
+    await expect(page.getByText("1 of 3 budgets")).toBeVisible();
+    await addBudget(page, "Transport", "100");
+    await expect(page.getByText("2 of 3 budgets")).toBeVisible();
+    await addBudget(page, "Health", "100");
+
+    await expect(page.getByText("3 of 3 budgets")).toBeVisible();
+    await expect(
+      page.getByText("You have reached the free plan limit of 3 budgets."),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Upgrade to Pro" }),
+    ).toHaveAttribute("href", "/billing");
+    await expect(page.getByRole("button", { name: "Add budget" })).toHaveCount(
+      0,
+    );
+
+    const plan = await page.request.post("/test-set-plan?plan=pro");
+    expect(plan.ok()).toBe(true);
+    await page.reload();
+    await expect(page.getByRole("button", { name: "Add budget" })).toBeVisible();
+    await addBudget(page, "Shopping", "100");
+    await expect(budgetRow(page, "Shopping")).toBeVisible();
+    await expect(page.getByText("4 budgets (unlimited)")).toBeVisible();
+  });
 });
