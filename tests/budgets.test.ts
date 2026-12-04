@@ -565,7 +565,7 @@ describe("budgets overview with the engine down or slow", () => {
     },
   );
 
-  it("create, update and delete work without calling the engine", async () => {
+  it("create and update ask the engine for suppression, delete does not, and all succeed when it throws", async () => {
     const { engine, calls } = throwingEngine();
     const categoryId = crypto.randomUUID();
     await db
@@ -586,10 +586,20 @@ describe("budgets overview with the engine down or slow", () => {
         { engine },
       ),
     ).toMatchObject({ success: true });
+    // Spec AC10 (job 004): create and update each ask the engine whether the
+    // written budget is already over; delete never does.
+    expect(calls).toHaveLength(2);
+    // No budget is over (the engine threw), so no ledger row is written.
+    expect(
+      await db
+        .select()
+        .from(schema.budget_notifications)
+        .where(eq(schema.budget_notifications.budget_id, created.data.id)),
+    ).toEqual([]);
     expect(
       await deleteBudgetForUser(owner, { id: created.data.id }, { engine }),
     ).toEqual({ success: true });
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(2);
   });
 });
 
