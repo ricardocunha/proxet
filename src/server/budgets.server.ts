@@ -192,12 +192,24 @@ export async function deleteBudgetForUser(
   deps: BudgetDeps = {},
 ): Promise<{ success: true } | BudgetError> {
   const db = deps.db ?? defaultDb;
-  const deleted = await db
-    .delete(schema.budgets)
-    .where(
-      and(eq(schema.budgets.id, input.id), eq(schema.budgets.user_id, userId)),
-    )
-    .returning({ id: schema.budgets.id });
+  // One transaction: the budget's ledger rows reference it (FK, no cascade),
+  // so they go first. Both statements are scoped by user_id.
+  const deleted = await db.transaction(async (tx) => {
+    await tx
+      .delete(schema.budget_notifications)
+      .where(
+        and(
+          eq(schema.budget_notifications.budget_id, input.id),
+          eq(schema.budget_notifications.user_id, userId),
+        ),
+      );
+    return tx
+      .delete(schema.budgets)
+      .where(
+        and(eq(schema.budgets.id, input.id), eq(schema.budgets.user_id, userId)),
+      )
+      .returning({ id: schema.budgets.id });
+  });
   if (deleted.length === 0) return BUDGET_NOT_FOUND;
   return { success: true };
 }
