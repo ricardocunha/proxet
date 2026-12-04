@@ -38,7 +38,7 @@ sequenceDiagram
 3. It loads the budget ids that have a ledger row for the UTC month (`utcMonth`), any outcome, and sends them as `notified_budget_ids` in the request built by `buildEngineRequest`.
 4. If the engine is unavailable or throws, it logs a warning with the user id and returns `engineAvailable: false`. Nothing is recorded; a later check or the sweep retries.
 5. For each result with `notify`, it inserts one ledger row with `ON CONFLICT (budget_id, month) DO NOTHING RETURNING`. The row already carries the final outcome: `sent` if the user has `users.email` and `email_verified_at`, else `no_recipient`. A call that inserts nothing does nothing more, so parallel checks send one email.
-6. Only a claimer with a recipient sends. Subject and body come from `m.email_budget_over_subject` and `m.email_budget_over_body` (category, month, limit, spent, over, link `${env.email.baseUrl}/budgets`). No transaction description is used.
+6. Only a claimer with a recipient sends. Subject and body come from `m.email_budget_over_subject` and `m.email_budget_over_body` (category, month, limit, spent, over, link `${env.email.baseUrl}/budgets`). The body ends its call to action with "Raise the limit or review your spending: {link}". No transaction description is used.
 7. If the send throws, the claimed row is deleted so the next check or sweep retries, and the error class name is logged.
 
 ## Writers that trigger the check
@@ -53,6 +53,10 @@ sequenceDiagram
 | `deleteCategory` | `categories.functions.ts` | only on success with `reassignToCategoryId` set |
 
 Transaction deletes, import-batch deletes and budget CRUD never send.
+
+## Deleting a budget
+
+`deleteBudgetForUser` (`src/server/budgets.server.ts`) runs in one `db.transaction`: it deletes the budget's `budget_notifications` rows (filtered by `budget_id` and `user_id`), then the budget (filtered by `id` and `user_id`). A missing or foreign id returns `BUDGET_NOT_FOUND` and removes nothing. `deleteCategoryForUser` and `hardDeleteUser` also delete ledger rows before budgets.
 
 ## Suppression
 
@@ -76,4 +80,5 @@ Not measured. By construction: each trigger write adds one indexed `budgets` sel
 - **Suppression after the commit, not inside the create transaction.** Awaiting the engine inside would hold the user-row lock during an HTTP call. Cost: a crash between commit and suppression can allow one email.
 - **Claim before send.** Guarantees at most one email. Cost: a crash between claim and send loses the email.
 - **`suppressIfOver` always calls the engine, even in a month with no spending.** A skip for empty months saved one call but was a workaround that special-cased the engine's answer. Cost: every budget create and limit update waits on one engine call (up to the 2000 ms timeout when the engine is down). Revisit if create latency matters.
+- **Delete ledger rows with the budget in code, not `ON DELETE CASCADE`.** Every foreign key in the schema is `no action`, and the explicit delete keeps the `user_id` filter on both statements. Cost: each new delete path for budgets must remember the ledger. Revisit if a fourth path appears.
 - **Known limits** (`docs/design/budgets.md` section 12): delayed email while the engine is down (up to an hour after it returns), missed suppression while the engine is down, UTC month.
