@@ -357,3 +357,73 @@ describe("engine unavailable", () => {
     },
   );
 });
+
+describe("logging", () => {
+  /** A logger that records every call, serializing errors the way pino does
+   * (name, message, stack), so a leak inside an error message is caught. */
+  function capturingLogger() {
+    const lines: string[] = [];
+    const record =
+      (level: string) =>
+      (...args: unknown[]) => {
+        lines.push(
+          JSON.stringify([level, ...args], (_key, value) =>
+            value instanceof Error
+              ? { name: value.name, message: value.message, stack: value.stack }
+              : value,
+          ),
+        );
+      };
+    return {
+      lines,
+      logger: { info: record("info"), warn: record("warn"), error: record("error") },
+    };
+  }
+
+  it("carries ids, the month and counts only: no address, category, subject or amounts", async () => {
+    const { lines, logger } = capturingLogger();
+    const sentOk = await seedUser();
+    const engineDown = await seedUser();
+    const sendFails = await seedUser();
+    const { engine } = fakeEngine();
+
+    await checkBudgetAlerts(sentOk.userId, { engine, now: DECEMBER, logger });
+    await checkBudgetAlerts(engineDown.userId, {
+      engine: async () => ({ ok: false }),
+      now: DECEMBER,
+      logger,
+    });
+    await checkBudgetAlerts(sendFails.userId, {
+      engine,
+      now: DECEMBER,
+      logger,
+      // A provider error that echoes the message back, as some APIs do.
+      sendEmail: async (message) => {
+        throw new Error(`rejected ${message.to}: ${message.subject} ${message.text}`);
+      },
+    });
+
+    const [email] = getCapturedEmails(sentOk.email);
+    expect(lines.some((line) => line.includes(engineDown.userId))).toBe(true);
+    expect(lines.some((line) => line.includes(sendFails.budgetId))).toBe(true);
+    const forbidden = [
+      sentOk.email,
+      engineDown.email,
+      sendFails.email,
+      "Weekend Brunches",
+      email.subject,
+      "500.00",
+      "612.34",
+      "112.34",
+      "limit_minor",
+      "spent_minor",
+      "remaining_minor",
+      "amount_minor",
+    ];
+    for (const line of lines) {
+      for (const needle of forbidden) {
+        expect.soft(line).not.toContain(needle);
+      }
+    }
+  });
+});
