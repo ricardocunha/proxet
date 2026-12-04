@@ -23,6 +23,7 @@ def evaluate(request: EvaluateRequest) -> EvaluateResponse:
         if category.parent_id is not None:
             children[category.parent_id].append(category.id)
 
+    notified = set(request.notified_budget_ids)
     results = []
     for budget in request.budgets:
         subtree = _subtree(budget.category_id, children)
@@ -39,7 +40,7 @@ def evaluate(request: EvaluateRequest) -> EvaluateResponse:
                 spent_minor=spent,
                 remaining_minor=budget.limit_minor - spent,
                 status="over" if over else "within",
-                notify=over,
+                notify=over and budget.id not in notified,
             )
         )
     return EvaluateResponse(month=request.month, results=results)
