@@ -1,0 +1,236 @@
+// @vitest-environment node
+// Required: TanStack Start's import protection mocks server modules in jsdom (client) environment.
+
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { eq, inArray } from "drizzle-orm";
+import { db, schema } from "../src/db/index.ts";
+import {
+  createBudgetForUser,
+  deleteBudgetForUser,
+  updateBudgetLimitForUser,
+} from "../src/server/budgets.server.ts";
+import { hardDeleteUser } from "../src/server/compliance.server.ts";
+
+// Budget server logic, called the way budgets.functions.ts calls it: a
+// user id plus input. The engine is always a fake, never the Python service.
+
+const userA = "budgets-user-a";
+const userB = "budgets-user-b";
+
+/** Categories per user; tests take fresh ones so they never share rows. */
+const CATEGORY_COUNT = 40;
+const categoryOf = (userId: string, n: number) => `${userId}-cat-${n}`;
+let nextCategory = 0;
+const freshCategory = (userId: string) =>
+  categoryOf(userId, nextCategory++);
+
+async function budgetRows(userId: string) {
+  return db
+    .select()
+    .from(schema.budgets)
+    .where(eq(schema.budgets.user_id, userId));
+}
+
+beforeAll(async () => {
+  for (const userId of [userA, userB]) {
+    await db.insert(schema.users).values({
+      id: userId,
+      username: userId,
+      password_hash: "x",
+    });
+    await db.insert(schema.categories).values(
+      Array.from({ length: CATEGORY_COUNT }, (_, n) => ({
+        id: categoryOf(userId, n),
+        user_id: userId,
+        name: `Category ${n}`,
+      })),
+    );
+  }
+});
+
+afterEach(async () => {
+  await db
+    .delete(schema.budgets)
+    .where(inArray(schema.budgets.user_id, [userA, userB]));
+  await db
+    .delete(schema.subscriptions)
+    .where(inArray(schema.subscriptions.user_id, [userA, userB]));
+});
+
+afterAll(async () => {
+  await hardDeleteUser(userA);
+  await hardDeleteUser(userB);
+});
+
+describe("create a budget", () => {
+  it("stores the limit in minor units and returns the new budget", async () => {
+    const categoryId = freshCategory(userA);
+    const result = await createBudgetForUser(userA, {
+      categoryId,
+      limit: "12.34",
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      data: { categoryId, limitMinor: 1234 },
+    });
+    const rows = await budgetRows(userA);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].limit_minor).toBe(1234);
+    expect(rows[0].category_id).toBe(categoryId);
+    if ("success" in result) expect(rows[0].id).toBe(result.data.id);
+  });
+
+  it.each(["0", "-5", "abc", "", "20000000.01"])(
+    "rejects the limit %j and stores nothing",
+    async (limit) => {
+      const result = await createBudgetForUser(userA, {
+        categoryId: freshCategory(userA),
+        limit,
+      });
+
+      expect(result).toMatchObject({ error: expect.any(String) });
+      expect(await budgetRows(userA)).toEqual([]);
+    },
+  );
+
+  it("rejects a null limit and stores nothing", async () => {
+    const result = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit: null as unknown as string,
+    });
+
+    expect(result).toMatchObject({ error: expect.any(String) });
+    expect(await budgetRows(userA)).toEqual([]);
+  });
+
+  it("accepts the maximum limit of 20,000,000.00", async () => {
+    const result = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit: "20000000.00",
+    });
+
+    expect(result).toMatchObject({ data: { limitMinor: 2_000_000_000 } });
+  });
+});
+
+describe("one budget per category", () => {
+  it("a second budget for the same category returns budget_exists and keeps one row", async () => {
+    const categoryId = freshCategory(userA);
+    await createBudgetForUser(userA, { categoryId, limit: "100" });
+
+    const second = await createBudgetForUser(userA, {
+      categoryId,
+      limit: "200",
+    });
+
+    expect(second).toMatchObject({
+      code: "budget_exists",
+      error: expect.any(String),
+    });
+    const rows = await budgetRows(userA);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].limit_minor).toBe(10000);
+  });
+});
+
+describe("owner scoping", () => {
+  async function aBudget() {
+    const result = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit: "50",
+    });
+    if (!("success" in result)) throw new Error("seed failed");
+    const [row] = await db
+      .select()
+      .from(schema.budgets)
+      .where(eq(schema.budgets.id, result.data.id));
+    return row;
+  }
+
+  it("creating a budget on another user's category looks like a missing category", async () => {
+    const onForeign = await createBudgetForUser(userB, {
+      categoryId: freshCategory(userA),
+      limit: "10",
+    });
+    const onMissing = await createBudgetForUser(userB, {
+      categoryId: "no-such-category",
+      limit: "10",
+    });
+
+    expect(onForeign).toMatchObject({ error: expect.any(String) });
+    expect(onForeign).toEqual(onMissing);
+    expect(await budgetRows(userB)).toEqual([]);
+  });
+
+  it("updating another user's budget looks like a missing budget and changes nothing", async () => {
+    const before = await aBudget();
+
+    const onForeign = await updateBudgetLimitForUser(userB, {
+      id: before.id,
+      limit: "999",
+    });
+    const onMissing = await updateBudgetLimitForUser(userB, {
+      id: "no-such-budget",
+      limit: "999",
+    });
+
+    expect(onForeign).toMatchObject({ error: expect.any(String) });
+    expect(onForeign).toEqual(onMissing);
+    expect(await budgetRows(userA)).toEqual([before]);
+  });
+
+  it("deleting another user's budget looks like a missing budget and changes nothing", async () => {
+    const before = await aBudget();
+
+    const onForeign = await deleteBudgetForUser(userB, { id: before.id });
+    const onMissing = await deleteBudgetForUser(userB, {
+      id: "no-such-budget",
+    });
+
+    expect(onForeign).toMatchObject({ error: expect.any(String) });
+    expect(onForeign).toEqual(onMissing);
+    expect(await budgetRows(userA)).toEqual([before]);
+  });
+
+  it("the owner's update changes the limit and updated_at", async () => {
+    const before = await aBudget();
+
+    const result = await updateBudgetLimitForUser(userA, {
+      id: before.id,
+      limit: "75.50",
+    });
+
+    expect(result).toMatchObject({
+      success: true,
+      data: { id: before.id, limitMinor: 7550 },
+    });
+    const [after] = await budgetRows(userA);
+    expect(after.limit_minor).toBe(7550);
+    expect(after.updated_at.getTime()).toBeGreaterThan(
+      before.updated_at.getTime(),
+    );
+    expect(after.created_at).toEqual(before.created_at);
+  });
+
+  it("the owner's update rejects an invalid limit and changes nothing", async () => {
+    const before = await aBudget();
+
+    const result = await updateBudgetLimitForUser(userA, {
+      id: before.id,
+      limit: "0",
+    });
+
+    expect(result).toMatchObject({ error: expect.any(String) });
+    expect(await budgetRows(userA)).toEqual([before]);
+  });
+
+  it("the owner's delete removes the budget", async () => {
+    const before = await aBudget();
+
+    expect(await deleteBudgetForUser(userA, { id: before.id })).toEqual({
+      success: true,
+    });
+    expect(await budgetRows(userA)).toEqual([]);
+  });
+});
