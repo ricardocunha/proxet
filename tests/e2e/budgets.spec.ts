@@ -1,9 +1,30 @@
-import { test, expect } from "./fixtures";
+import { test, expect, type Page } from "./fixtures";
 
 //
 // Budgets page end to end (TASK.md budgets criteria, docs/design/budgets.md
 // section 10). Every test gets its own verified user with the default
 // categories and a "Main" account from the `signedInUser` fixture.
+
+async function addBudget(page: Page, category: string, limit: string) {
+  await page.getByLabel("Category").selectOption({ label: category });
+  await page.getByLabel("Monthly limit").fill(limit);
+  await page.getByRole("button", { name: "Add budget" }).click();
+}
+
+/** The budgets table row whose first cell starts with the category name. */
+function budgetRow(page: Page, category: string) {
+  return page
+    .getByRole("table")
+    .getByRole("row")
+    .filter({
+      has: page.getByRole("cell").first().getByText(category, { exact: true }),
+    });
+}
+
+function cell(page: Page, category: string, column: "limit" | "spent" | "left") {
+  const index = { limit: 1, spent: 2, left: 3 }[column];
+  return budgetRow(page, category).getByRole("cell").nth(index);
+}
 
 test.describe("Budgets page", () => {
   test("sidebar link opens the Budgets page", async ({
@@ -41,5 +62,35 @@ test.describe("Budgets page", () => {
     await expect(
       page.getByRole("heading", { name: "Budgets", exact: true, level: 1 }),
     ).toBeVisible();
+  });
+
+  test("adds a budget", async ({ page, signedInUser: _signedInUser }) => {
+    await page.goto("/budgets");
+    await expect(
+      page.getByText(
+        "No budgets yet. Add one to set a monthly limit for a category.",
+      ),
+    ).toBeVisible();
+    await expect(page.getByText("0 of 3 budgets")).toBeVisible();
+
+    await addBudget(page, "Groceries", "250");
+
+    await expect(budgetRow(page, "Groceries")).toBeVisible();
+    await expect(cell(page, "Groceries", "limit")).toHaveText("250.00 PLN");
+    await expect(cell(page, "Groceries", "spent")).toHaveText("0.00 PLN");
+    await expect(cell(page, "Groceries", "left")).toHaveText("250.00 PLN");
+    await expect(page.getByText("1 of 3 budgets")).toBeVisible();
+    await expect(
+      page.getByLabel("Category").getByRole("option", {
+        name: "Groceries",
+        exact: true,
+      }),
+    ).toHaveCount(0);
+    await expect(
+      page.getByLabel("Category").getByRole("option", {
+        name: "Groceries / Vegetables",
+        exact: true,
+      }),
+    ).toHaveCount(1);
   });
 });
