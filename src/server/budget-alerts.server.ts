@@ -71,9 +71,18 @@ export async function checkBudgetAlerts(
     ...(await buildEngineRequest(userId, month, db)),
     notified_budget_ids: handled.map((row) => row.budgetId),
   };
-  const result = await engine(request);
-  if (!result.ok) return { ...summary, engineAvailable: false };
-  const response: EngineResponse = result.response;
+  let response: EngineResponse | null = null;
+  try {
+    const result = await engine(request);
+    if (result.ok) response = result.response;
+  } catch {
+    response = null;
+  }
+  if (!response) {
+    // The hourly sweep retries; the user id is all the log carries.
+    getLogger().warn({ userId }, "budget alert check: engine unavailable");
+    return { ...summary, engineAvailable: false };
+  }
   summary.evaluated = response.results.length;
 
   const notify = response.results.filter((budget) => budget.notify);
