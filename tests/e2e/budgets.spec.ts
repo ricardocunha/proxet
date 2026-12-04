@@ -173,6 +173,33 @@ test.describe("Budgets page", () => {
     await expect(page.getByText("0 of 3 budgets")).toBeVisible();
   });
 
+  test("shows the category and limit errors together", async ({
+    page,
+    signedInUser: _signedInUser,
+  }) => {
+    await page.goto("/budgets");
+    await page.getByLabel("Monthly limit").fill("0");
+    await page.getByRole("button", { name: "Add budget" }).click();
+
+    const alerts = page.getByRole("alert");
+    await expect(alerts).toHaveCount(2);
+    await expect(alerts.filter({ hasText: "Choose a category." })).toHaveCount(1);
+    await expect(
+      alerts.filter({
+        hasText: "Enter a monthly limit between 0.01 and 20000000.00.",
+      }),
+    ).toHaveCount(1);
+    await expect(page.getByLabel("Category")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(page.getByLabel("Monthly limit")).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    );
+    await expect(page.getByRole("table")).toHaveCount(0);
+  });
+
   test("changes a limit and removes a budget", async ({
     page,
     signedInUser: _signedInUser,
@@ -462,5 +489,61 @@ test.describe("Budgets page", () => {
     await expect(
       page.getByRole("link", { name: "Upgrade to Pro" }),
     ).toHaveAttribute("href", "/billing");
+  });
+
+  test("every budget's figures and actions fit a 390px phone", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/test-demo-budgets");
+    await expect(page).toHaveURL("/budgets");
+
+    // No sideways scrolling: the budgets fit their card.
+    const container = page.locator('[data-slot="table-container"]');
+    await expect(container).toBeVisible();
+    expect(
+      await container.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+
+    for (const category of ["Groceries", "Transport", "Entertainment"]) {
+      await page
+        .getByRole("button", { name: `Edit limit for ${category}` })
+        .scrollIntoViewIfNeeded();
+      for (const column of ["limit", "spent", "left"] as const) {
+        await expect(cell(page, category, column)).toBeInViewport({ ratio: 1 });
+      }
+      await expect(
+        page.getByRole("button", { name: `Edit limit for ${category}` }),
+      ).toBeInViewport({ ratio: 1 });
+      await expect(
+        page.getByRole("button", { name: `Remove budget for ${category}` }),
+      ).toBeInViewport({ ratio: 1 });
+    }
+    await expect(cell(page, "Groceries", "left")).toHaveText(
+      "Over by 30.00 PLN",
+    );
+    await expect(
+      budgetRow(page, "Groceries").getByText("Over budget", { exact: true }),
+    ).toBeInViewport({ ratio: 1 });
+
+    // The actions work on the phone.
+    await page.getByRole("button", { name: "Edit limit for Transport" }).click();
+    const row = budgetRow(page, "Transport");
+    await expect(row.getByLabel("Monthly limit")).toBeInViewport({ ratio: 1 });
+    await row.getByLabel("Monthly limit").fill("450");
+    await expect(row.getByRole("button", { name: "Save" })).toBeInViewport({
+      ratio: 1,
+    });
+    await row.getByRole("button", { name: "Save" }).click();
+    await expect(cell(page, "Transport", "limit")).toHaveText("450.00 PLN");
+
+    await page
+      .getByRole("button", { name: "Remove budget for Entertainment" })
+      .click();
+    const dialog = page.getByRole("alertdialog", { name: "Remove budget" });
+    await dialog.getByRole("button", { name: "Remove" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(budgetRow(page, "Entertainment")).toHaveCount(0);
+    await expect(page.getByText("2 of 3 budgets")).toBeVisible();
   });
 });

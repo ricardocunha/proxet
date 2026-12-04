@@ -107,6 +107,47 @@ describe("BudgetsTable", () => {
     );
   });
 
+  it("labels the row actions and the Actions column, as on the categories page", () => {
+    render(
+      <BudgetsTable
+        overview={{
+          month: "2026-12",
+          engineAvailable: true,
+          budgets: [
+            {
+              id: "b1",
+              categoryId: "c1",
+              categoryName: "Groceries",
+              categoryColor: null,
+              limitMinor: 50000,
+              spentMinor: 1000,
+              remainingMinor: 49000,
+              status: "within",
+            },
+          ],
+        }}
+        onSaveLimit={noop}
+        onRemove={noop}
+      />,
+    );
+
+    const actionsHeader = screen.getByRole("columnheader", { name: "Actions" });
+    expect(actionsHeader.querySelector(".sr-only")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Edit limit for Groceries" }),
+    ).toHaveTextContent("Edit");
+    expect(
+      screen.getByRole("button", { name: "Remove budget for Groceries" }),
+    ).toHaveTextContent("Remove");
+
+    // Each figure carries its column name, shown beside it when the rows
+    // stack on a narrow screen.
+    const cells = within(rowFor("Groceries")).getAllByRole("cell");
+    expect(cells[1]).toHaveAttribute("data-label", "Limit");
+    expect(cells[2]).toHaveAttribute("data-label", "Spent");
+    expect(cells[3]).toHaveAttribute("data-label", "Left");
+  });
+
   it("shows the empty state when there are no budgets", () => {
     render(
       <BudgetsTable
