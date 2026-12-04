@@ -28,20 +28,29 @@ def categories(draw) -> list[dict[str, Any]]:
 
 
 def _month_dates(month: str) -> st.SearchStrategy[str]:
+    """Mostly dates inside the month, plus dates up to 40 days either side of it."""
     year, number = (int(part) for part in month.split("-"))
     first = dt.date(year, number, 1)
-    return st.dates(
-        min_value=first - dt.timedelta(days=40), max_value=first + dt.timedelta(days=70)
-    ).map(dt.date.isoformat)
+    last = (first + dt.timedelta(days=31)).replace(day=1) - dt.timedelta(days=1)
+    inside = st.dates(min_value=first, max_value=last)
+    around = st.dates(
+        min_value=first - dt.timedelta(days=40), max_value=last + dt.timedelta(days=40)
+    )
+    return st.one_of(inside, inside, around).map(dt.date.isoformat)
+
+
+def _amounts() -> st.SearchStrategy[int]:
+    """Mixed signs, weighted toward expenses so budgets actually accumulate spending."""
+    expenses = st.integers(min_value=-1_000_000, max_value=-1)
+    return st.one_of(expenses, expenses, st.integers(min_value=-1_000_000, max_value=1_000_000))
 
 
 def rows(category_ids: list[str], month: str, amounts=None) -> st.SearchStrategy[dict[str, Any]]:
+    known = st.sampled_from(category_ids)
     return st.fixed_dictionaries(
         {
-            "category_id": st.one_of(st.none(), st.just("unknown"), st.sampled_from(category_ids)),
-            "amount_minor": amounts
-            if amounts is not None
-            else st.integers(min_value=-1_000_000, max_value=1_000_000),
+            "category_id": st.one_of(known, known, known, st.none(), st.just("unknown")),
+            "amount_minor": amounts if amounts is not None else _amounts(),
             "date": _month_dates(month),
         }
     )
