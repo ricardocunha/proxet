@@ -1,0 +1,207 @@
+// @vitest-environment node
+// Required: TanStack Start's import protection mocks server modules in jsdom (client) environment.
+
+import { afterEach, describe, expect, it } from "vitest";
+import { and, eq } from "drizzle-orm";
+import { db, schema } from "../src/db/index.ts";
+import { checkBudgetAlerts } from "../src/server/budget-alerts.server.ts";
+import type {
+  BudgetEngine,
+  EngineRequest,
+  EngineResult,
+} from "../src/server/budget-engine.server.ts";
+import { hardDeleteUser } from "../src/server/compliance.server.ts";
+import { getCapturedEmails } from "../src/server/email.ts";
+import { env } from "../src/server/env.ts";
+
+// The over-budget email: checkBudgetAlerts asks a fake budget engine which
+// budgets have notify set, claims one ledger row per budget per month, and
+// sends through the TEST_MODE email capture (or an injected sendEmail).
+
+const DECEMBER = new Date("2026-12-15T12:00:00Z");
+
+const seededUsers: string[] = [];
+
+afterEach(async () => {
+  while (seededUsers.length > 0) {
+    await hardDeleteUser(seededUsers.pop()!);
+  }
+});
+
+interface SeedOptions {
+  /** false: the address is set but never verified. */
+  verified?: boolean;
+  /** false: the user has no email address at all. */
+  withEmail?: boolean;
+  /** false: the user has no budget. */
+  withBudget?: boolean;
+}
+
+/** A user with one category ("Weekend Brunches"), one budget of 500.00 on it
+ * and one transaction whose description must never reach an email. */
+async function seedUser(options: SeedOptions = {}) {
+  const { verified = true, withEmail = true, withBudget = true } = options;
+  const userId = `alerts-${crypto.randomUUID()}`;
+  const email = `${userId}@example.com`;
+  const categoryId = `${userId}-cat`;
+  const budgetId = `${userId}-budget`;
+  seededUsers.push(userId);
+  await db.insert(schema.users).values({
+    id: userId,
+    username: userId,
+    email: withEmail ? email : null,
+    email_verified_at: withEmail && verified ? new Date() : null,
+    password_hash: "x",
+  });
+  await db.insert(schema.categories).values({
+    id: categoryId,
+    user_id: userId,
+    name: "Weekend Brunches",
+  });
+  await db.insert(schema.accounts).values({
+    id: `${userId}-acc`,
+    user_id: userId,
+    name: "Main",
+  });
+  await db.insert(schema.transactions).values({
+    id: `${userId}-txn`,
+    user_id: userId,
+    account_id: `${userId}-acc`,
+    date: "2026-12-05",
+    amount_minor: -61234,
+    description: "Secret Pancake Palace",
+    category_id: categoryId,
+  });
+  if (withBudget) {
+    await db.insert(schema.budgets).values({
+      id: budgetId,
+      user_id: userId,
+      category_id: categoryId,
+      limit_minor: 50000,
+    });
+  }
+  return { userId, email, categoryId, budgetId };
+}
+
+type Verdict = { status: "over" | "within"; notify: boolean };
+
+/** A fake engine that records every request. Every budget in the request
+ * gets `verdict(budgetId, request)`; spent is 612.34 against a 500.00 limit
+ * when over, 100.00 when within. */
+function fakeEngine(
+  verdict: (budgetId: string, request: EngineRequest) => Verdict = () => ({
+    status: "over",
+    notify: true,
+  }),
+) {
+  const calls: EngineRequest[] = [];
+  const engine: BudgetEngine = async (request) => {
+    calls.push(structuredClone(request));
+    return answer(request, verdict);
+  };
+  return { engine, calls };
+}
+
+function answer(
+  request: EngineRequest,
+  verdict: (budgetId: string, request: EngineRequest) => Verdict,
+): EngineResult {
+  return {
+    ok: true,
+    response: {
+      contract_version: 1,
+      month: request.month,
+      results: request.budgets.map((budget) => {
+        const { status, notify } = verdict(budget.id, request);
+        const spent = status === "over" ? 61234 : 10000;
+        return {
+          budget_id: budget.id,
+          limit_minor: budget.limit_minor,
+          spent_minor: spent,
+          remaining_minor: budget.limit_minor - spent,
+          status,
+          notify,
+        };
+      }),
+    },
+  };
+}
+
+async function ledgerRows(budgetId: string) {
+  return db
+    .select()
+    .from(schema.budget_notifications)
+    .where(eq(schema.budget_notifications.budget_id, budgetId));
+}
+
+async function ledgerRow(budgetId: string, month: string) {
+  const rows = await db
+    .select()
+    .from(schema.budget_notifications)
+    .where(
+      and(
+        eq(schema.budget_notifications.budget_id, budgetId),
+        eq(schema.budget_notifications.month, month),
+      ),
+    );
+  return rows[0];
+}
+
+describe("over-budget email", () => {
+  it("emails a verified user once and records a sent ledger row for the month", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine();
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    expect(getCapturedEmails(user.email)).toHaveLength(1);
+    const rows = await ledgerRows(user.budgetId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      user_id: user.userId,
+      budget_id: user.budgetId,
+      month: "2026-12",
+      outcome: "sent",
+    });
+  });
+
+  it("sends nothing and records nothing when the engine says notify: false", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine(() => ({ status: "over", notify: false }));
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    expect(await ledgerRows(user.budgetId)).toEqual([]);
+  });
+
+  it("sends nothing and records nothing when the budget is within", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine(() => ({ status: "within", notify: false }));
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    expect(getCapturedEmails(user.email)).toEqual([]);
+    expect(await ledgerRow(user.budgetId, "2026-12")).toBeUndefined();
+  });
+});
+
+describe("over-budget email content", () => {
+  it("names the category, month, limit, spent, over amount, currency and the budgets link, and no description", async () => {
+    const user = await seedUser();
+    const { engine } = fakeEngine();
+
+    await checkBudgetAlerts(user.userId, { engine, now: DECEMBER });
+
+    const [email] = getCapturedEmails(user.email);
+    expect(email.subject).toContain("Weekend Brunches");
+    expect(email.text).toContain("Weekend Brunches");
+    expect(email.text).toContain("2026-12");
+    expect(email.text).toContain("500.00 PLN");
+    expect(email.text).toContain("612.34 PLN");
+    expect(email.text).toContain("112.34 PLN");
+    expect(email.text).toContain(`${env.email.baseUrl}/budgets`);
+    expect(email.text).not.toContain("Secret Pancake Palace");
+    expect(email.subject).not.toContain("Secret Pancake Palace");
+  });
+});
