@@ -28,7 +28,9 @@ beforeAll(async () => {
     const u = `review-sweep-${i}`;
     await db.insert(schema.users).values({ id: u, username: u, password_hash: "x" });
     await db.insert(schema.categories).values({ id: `${u}-c`, user_id: u, name: "C" });
-    await db.insert(schema.budgets).values({ id: `${u}-b`, user_id: u, category_id: `${u}-c`, limit_minor: 100 });
+    await db
+      .insert(schema.budgets)
+      .values({ id: `${u}-b`, user_id: u, category_id: `${u}-c`, limit_minor: 100 });
   }
 });
 
@@ -40,7 +42,9 @@ it("a sweep over 5 budget users with a hanging engine takes 5 x 2 s and reports 
   const t = performance.now();
   const summary = await runBudgetAlertSweep({ logger });
   const ms = performance.now() - t;
-  process.stderr.write(`>> scenario11 sweep users=${summary.users} ms=${Math.round(ms)} summary=${JSON.stringify(summary)} warnings=${warnings.length}\n`);
+  process.stderr.write(
+    `>> scenario11 sweep users=${summary.users} ms=${Math.round(ms)} summary=${JSON.stringify(summary)} warnings=${warnings.length}\n`,
+  );
   expect(summary.users).toBe(USERS);
   expect(ms).toBeGreaterThan(USERS * 2000);
   expect(warnings.filter((w) => w.includes("engine unavailable"))).toHaveLength(USERS);

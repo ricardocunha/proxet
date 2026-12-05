@@ -39,7 +39,8 @@ const call = <T>(fn: unknown, data?: unknown) =>
 let current: FakeEngine | null = null;
 async function setMode(mode: Mode) {
   if (current) await current.close();
-  current = mode === "unreachable" ? null : await startFakeEngine(PORT, mode === "healthy" ? "ok" : "hang");
+  current =
+    mode === "unreachable" ? null : await startFakeEngine(PORT, mode === "healthy" ? "ok" : "hang");
 }
 
 async function timed<T>(fn: () => Promise<T>): Promise<{ ms: number; value: T }> {
@@ -50,7 +51,11 @@ async function timed<T>(fn: () => Promise<T>): Promise<{ ms: number; value: T }>
 
 const stats = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
-  return { median: +s[Math.floor(s.length / 2)].toFixed(1), min: +s[0].toFixed(1), max: +s[s.length - 1].toFixed(1) };
+  return {
+    median: +s[Math.floor(s.length / 2)].toFixed(1),
+    min: +s[0].toFixed(1),
+    max: +s[s.length - 1].toFixed(1),
+  };
 };
 
 beforeAll(async () => {
@@ -58,10 +63,23 @@ beforeAll(async () => {
   await db.insert(schema.accounts).values({ id: ACCOUNT, user_id: USER, name: "Main" });
   // Pro plan: the free plan's budget cap would stop the createBudget rounds.
   await db.insert(schema.subscriptions).values({ user_id: USER, plan: "pro", status: "active" });
-  await db.insert(schema.categories).values(
-    Array.from({ length: 2 + ROUNDS * MODES.length }, (_, i) => ({ id: `review-lat-cat-${i}`, user_id: USER, name: `C${i}` })),
-  );
-  await db.insert(schema.budgets).values({ id: "review-lat-budget", user_id: USER, category_id: "review-lat-cat-0", limit_minor: 100_00 });
+  await db
+    .insert(schema.categories)
+    .values(
+      Array.from({ length: 2 + ROUNDS * MODES.length }, (_, i) => ({
+        id: `review-lat-cat-${i}`,
+        user_id: USER,
+        name: `C${i}`,
+      })),
+    );
+  await db
+    .insert(schema.budgets)
+    .values({
+      id: "review-lat-budget",
+      user_id: USER,
+      category_id: "review-lat-cat-0",
+      limit_minor: 100_00,
+    });
 });
 
 afterAll(async () => {
@@ -82,7 +100,12 @@ it("measures each path under each engine mode (interleaved rounds)", async () =>
   let nextCat = 2;
   // warm-up round, not reported
   await setMode("healthy");
-  await call(createTransaction, { accountId: ACCOUNT, date: today, amountMinor: -100, categoryId: "review-lat-cat-0" });
+  await call(createTransaction, {
+    accountId: ACCOUNT,
+    date: today,
+    amountMinor: -100,
+    categoryId: "review-lat-cat-0",
+  });
   await call(getBudgetsOverview);
   await new Promise((r) => setTimeout(r, 200));
 
@@ -91,7 +114,10 @@ it("measures each path under each engine mode (interleaved rounds)", async () =>
       await setMode(mode);
       const tx = await timed(() =>
         call<{ id?: string; error?: string }>(createTransaction, {
-          accountId: ACCOUNT, date: today, amountMinor: -100, categoryId: "review-lat-cat-0",
+          accountId: ACCOUNT,
+          date: today,
+          amountMinor: -100,
+          categoryId: "review-lat-cat-0",
         }),
       );
       expect(tx.value.id).toBeTruthy();
@@ -102,28 +128,42 @@ it("measures each path under each engine mode (interleaved rounds)", async () =>
       engineAvailable[mode].push(ov.value.engineAvailable);
 
       const cb = await timed(() =>
-        call<{ success?: true; data?: { id: string } }>(createBudget, { categoryId: `review-lat-cat-${nextCat++}`, limit: "50.00" }),
+        call<{ success?: true; data?: { id: string } }>(createBudget, {
+          categoryId: `review-lat-cat-${nextCat++}`,
+          limit: "50.00",
+        }),
       );
       expect(cb.value.success).toBe(true);
       results.createBudget[mode].push(cb.ms);
 
-      const ub = await timed(() => call<{ success?: true }>(updateBudgetLimit, { id: "review-lat-budget", limit: "100.00" }));
+      const ub = await timed(() =>
+        call<{ success?: true }>(updateBudgetLimit, { id: "review-lat-budget", limit: "100.00" }),
+      );
       expect(ub.value.success).toBe(true);
       results.updateBudgetLimit[mode].push(ub.ms);
     }
   }
   table = Object.fromEntries(
-    Object.entries(results).map(([k, v]) => [k, Object.fromEntries(MODES.map((m) => [m, stats(v[m])]))]),
+    Object.entries(results).map(([k, v]) => [
+      k,
+      Object.fromEntries(MODES.map((m) => [m, stats(v[m])])) as Record<Mode, Stats>,
+    ]),
   );
   process.stderr.write(`>> scenario8 rounds=${ROUNDS} ms=${JSON.stringify(table)}\n`);
-  process.stderr.write(`>> scenario8 overview.engineAvailable=${JSON.stringify(engineAvailable)}\n`);
+  process.stderr.write(
+    `>> scenario8 overview.engineAvailable=${JSON.stringify(engineAvailable)}\n`,
+  );
   expect(engineAvailable.hanging.every((v) => v === false)).toBe(true);
   expect(engineAvailable.unreachable.every((v) => v === false)).toBe(true);
 });
 
 it("createTransaction keeps its healthy response time with the engine unreachable or hanging", () => {
-  expect(table.createTransaction.hanging.median).toBeLessThan(table.createTransaction.healthy.median + 50);
-  expect(table.createTransaction.unreachable.median).toBeLessThan(table.createTransaction.healthy.median + 50);
+  expect(table.createTransaction.hanging.median).toBeLessThan(
+    table.createTransaction.healthy.median + 50,
+  );
+  expect(table.createTransaction.unreachable.median).toBeLessThan(
+    table.createTransaction.healthy.median + 50,
+  );
 });
 
 it("the Budgets overview under a hanging engine waits no longer than the 2 s client timeout", () => {
@@ -136,5 +176,7 @@ it("the Budgets overview under a hanging engine waits no longer than the 2 s cli
 // the full client timeout.
 it("createBudget and updateBudgetLimit keep their healthy response time under a hanging engine", () => {
   expect(table.createBudget.hanging.median).toBeLessThan(table.createBudget.healthy.median + 50);
-  expect(table.updateBudgetLimit.hanging.median).toBeLessThan(table.updateBudgetLimit.healthy.median + 50);
+  expect(table.updateBudgetLimit.hanging.median).toBeLessThan(
+    table.updateBudgetLimit.healthy.median + 50,
+  );
 });

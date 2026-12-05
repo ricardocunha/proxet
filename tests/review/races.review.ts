@@ -103,9 +103,9 @@ async function seedUser(categories = 4): Promise<Seeded> {
     password_hash: "x",
   });
   const categoryIds = Array.from({ length: categories }, (_, n) => `${userId}-c${n}`);
-  await db.insert(schema.categories).values(
-    categoryIds.map((id, n) => ({ id, user_id: userId, name: `Cat ${n}` })),
-  );
+  await db
+    .insert(schema.categories)
+    .values(categoryIds.map((id, n) => ({ id, user_id: userId, name: `Cat ${n}` })));
   const accountId = `${userId}-acc`;
   await db.insert(schema.accounts).values({ id: accountId, user_id: userId, name: "Main" });
   return { userId, accountId, categoryIds };
@@ -143,8 +143,7 @@ async function writeTransaction(
 }
 
 async function budgetCount(userId: string) {
-  return (await db.select().from(schema.budgets).where(eq(schema.budgets.user_id, userId)))
-    .length;
+  return (await db.select().from(schema.budgets).where(eq(schema.budgets.user_id, userId))).length;
 }
 
 async function ledger(budgetId: string) {
@@ -247,8 +246,12 @@ describe("3. two writes cross the limit at the same moment", () => {
       const deps = { engine, now: DECEMBER, sendEmail: mail.sendEmail };
       // Each write alone crosses the limit (90 + 20 > 100).
       await Promise.all([
-        writeTransaction(user, cat, -2_000, "2026-12-06", () => checkBudgetAlerts(user.userId, deps)),
-        writeTransaction(user, cat, -2_000, "2026-12-07", () => checkBudgetAlerts(user.userId, deps)),
+        writeTransaction(user, cat, -2_000, "2026-12-06", () =>
+          checkBudgetAlerts(user.userId, deps),
+        ),
+        writeTransaction(user, cat, -2_000, "2026-12-07", () =>
+          checkBudgetAlerts(user.userId, deps),
+        ),
         // and a sweep pass for the same user at the same moment
         checkBudgetAlerts(user.userId, deps),
       ]);
@@ -273,8 +276,12 @@ describe("4. a write crosses the limit while another write is committing", () =>
       const deps = { engine, now: DECEMBER, sendEmail: mail.sendEmail };
       // 60 + 60 > 100, but each alone is within.
       await Promise.all([
-        writeTransaction(user, cat, -6_000, "2026-12-06", () => checkBudgetAlerts(user.userId, deps)),
-        writeTransaction(user, cat, -6_000, "2026-12-07", () => checkBudgetAlerts(user.userId, deps)),
+        writeTransaction(user, cat, -6_000, "2026-12-06", () =>
+          checkBudgetAlerts(user.userId, deps),
+        ),
+        writeTransaction(user, cat, -6_000, "2026-12-07", () =>
+          checkBudgetAlerts(user.userId, deps),
+        ),
       ]);
       const rows = await ledger(budgetId);
       if (mail.sent.length !== 1 || rows.length !== 1) {
@@ -296,16 +303,26 @@ describe("4. a write crosses the limit while another write is committing", () =>
 
     // Write 1 commits; its check has read the data and is waiting on the engine.
     await db.insert(schema.transactions).values({
-      id: crypto.randomUUID(), user_id: user.userId, account_id: user.accountId,
-      date: "2026-12-06", amount_minor: -6_000, category_id: cat,
+      id: crypto.randomUUID(),
+      user_id: user.userId,
+      account_id: user.accountId,
+      date: "2026-12-06",
+      amount_minor: -6_000,
+      category_id: cat,
     });
     const check1 = checkBudgetAlerts(user.userId, {
-      engine: first.engine, now: DECEMBER, sendEmail: mail.sendEmail,
+      engine: first.engine,
+      now: DECEMBER,
+      sendEmail: mail.sendEmail,
     });
     while (first.requests.length === 0) await sleep(1);
     // Write 2 commits after check 1's reads; its own check runs after its commit.
     await writeTransaction(user, cat, -6_000, "2026-12-07", () =>
-      checkBudgetAlerts(user.userId, { engine: second.engine, now: DECEMBER, sendEmail: mail.sendEmail }),
+      checkBudgetAlerts(user.userId, {
+        engine: second.engine,
+        now: DECEMBER,
+        sendEmail: mail.sendEmail,
+      }),
     );
     releaseFirst();
     await check1;
@@ -323,17 +340,29 @@ describe("4. a write crosses the limit while another write is committing", () =>
     const { engine } = fakeEngine();
     const mail = emailSink();
     await db.insert(schema.transactions).values({
-      id: crypto.randomUUID(), user_id: user.userId, account_id: user.accountId,
-      date: "2026-12-05", amount_minor: -9_000, category_id: cat,
+      id: crypto.randomUUID(),
+      user_id: user.userId,
+      account_id: user.accountId,
+      date: "2026-12-05",
+      amount_minor: -9_000,
+      category_id: cat,
     });
     // Spending write: 90 -> 110, over the 100 limit. Committed.
     await db.insert(schema.transactions).values({
-      id: crypto.randomUUID(), user_id: user.userId, account_id: user.accountId,
-      date: "2026-12-06", amount_minor: -2_000, category_id: cat,
+      id: crypto.randomUUID(),
+      user_id: user.userId,
+      account_id: user.accountId,
+      date: "2026-12-06",
+      amount_minor: -2_000,
+      category_id: cat,
     });
     // Before the write's fire-and-forget check runs, the user raises the
     // limit to 105. Still over, and the spending write is what crossed it.
-    await updateBudgetLimitForUser(user.userId, { id: budgetId, limit: "105.00" }, { engine, now: DECEMBER });
+    await updateBudgetLimitForUser(
+      user.userId,
+      { id: budgetId, limit: "105.00" },
+      { engine, now: DECEMBER },
+    );
     // The write's check, then the hourly sweep's check.
     await checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail: mail.sendEmail });
     await checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail: mail.sendEmail });
@@ -349,8 +378,12 @@ describe("4. a write crosses the limit while another write is committing", () =>
       const cat = user.categoryIds[0];
       const budgetId = await addBudget(user.userId, cat, 10_000);
       await db.insert(schema.transactions).values({
-        id: crypto.randomUUID(), user_id: user.userId, account_id: user.accountId,
-        date: "2026-12-05", amount_minor: -9_000, category_id: cat,
+        id: crypto.randomUUID(),
+        user_id: user.userId,
+        account_id: user.accountId,
+        date: "2026-12-05",
+        amount_minor: -9_000,
+        category_id: cat,
       });
       const { engine } = fakeEngine();
       const mail = emailSink();
@@ -358,7 +391,11 @@ describe("4. a write crosses the limit while another write is committing", () =>
         writeTransaction(user, cat, -2_000, "2026-12-06", () =>
           checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail: mail.sendEmail }),
         ),
-        updateBudgetLimitForUser(user.userId, { id: budgetId, limit: "105.00" }, { engine, now: DECEMBER }),
+        updateBudgetLimitForUser(
+          user.userId,
+          { id: budgetId, limit: "105.00" },
+          { engine, now: DECEMBER },
+        ),
       ]);
       // the sweep afterwards
       await checkBudgetAlerts(user.userId, { engine, now: DECEMBER, sendEmail: mail.sendEmail });
@@ -382,8 +419,12 @@ describe("5. evaluation that starts at 23:59:59 and ends after midnight", () => 
     const cat = user.categoryIds[0];
     const budgetId = await addBudget(user.userId, cat, 10_000);
     await db.insert(schema.transactions).values({
-      id: crypto.randomUUID(), user_id: user.userId, account_id: user.accountId,
-      date: "2026-11-30", amount_minor: -12_000, category_id: cat,
+      id: crypto.randomUUID(),
+      user_id: user.userId,
+      account_id: user.accountId,
+      date: "2026-11-30",
+      amount_minor: -12_000,
+      category_id: cat,
     });
     return { user, budgetId };
   }
@@ -392,7 +433,9 @@ describe("5. evaluation that starts at 23:59:59 and ends after midnight", () => 
     const { user, budgetId } = await seedNovemberOver();
     vi.useFakeTimers({ toFake: ["Date"], now: BEFORE });
     const mail = emailSink();
-    const { engine, requests } = fakeEngine(() => vi.setSystemTime(AFTER));
+    const { engine, requests } = fakeEngine(() => {
+      vi.setSystemTime(AFTER);
+    });
 
     await checkBudgetAlerts(user.userId, { engine, sendEmail: mail.sendEmail });
 
@@ -406,7 +449,9 @@ describe("5. evaluation that starts at 23:59:59 and ends after midnight", () => 
   it("the overview uses November for the month and the figures", async () => {
     const { user } = await seedNovemberOver();
     vi.useFakeTimers({ toFake: ["Date"], now: BEFORE });
-    const { engine, requests } = fakeEngine(() => vi.setSystemTime(AFTER));
+    const { engine, requests } = fakeEngine(() => {
+      vi.setSystemTime(AFTER);
+    });
 
     const overview = await getBudgetsOverviewForUser(user.userId, { engine });
 
@@ -446,7 +491,11 @@ describe("6. category deleted while a budget on it is being created", () => {
       const [create, del] = await Promise.all([
         settle(async () => {
           if (attempt % 2) await sleep(jitter);
-          return createBudgetForUser(user.userId, { categoryId: cat, limit: "10.00" }, { engine, now: DECEMBER });
+          return createBudgetForUser(
+            user.userId,
+            { categoryId: cat, limit: "10.00" },
+            { engine, now: DECEMBER },
+          );
         }),
         settle(async () => {
           if (!(attempt % 2)) await sleep(jitter);

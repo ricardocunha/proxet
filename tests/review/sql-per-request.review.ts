@@ -20,7 +20,8 @@ const users = SIZES.map((n) => `review-sql-${n}`);
 const engine: BudgetEngine = async (req: EngineRequest) => {
   const spent = new Map<string, number>();
   for (const t of req.transactions) {
-    if (t.amount_minor < 0 && t.category_id) spent.set(t.category_id, (spent.get(t.category_id) ?? 0) - t.amount_minor);
+    if (t.amount_minor < 0 && t.category_id)
+      spent.set(t.category_id, (spent.get(t.category_id) ?? 0) - t.amount_minor);
   }
   const notified = new Set(req.notified_budget_ids);
   return {
@@ -31,7 +32,10 @@ const engine: BudgetEngine = async (req: EngineRequest) => {
       results: req.budgets.map((b) => {
         const s = spent.get(b.category_id) ?? 0;
         return {
-          budget_id: b.id, limit_minor: b.limit_minor, spent_minor: s, remaining_minor: b.limit_minor - s,
+          budget_id: b.id,
+          limit_minor: b.limit_minor,
+          spent_minor: s,
+          remaining_minor: b.limit_minor - s,
           status: s > b.limit_minor ? ("over" as const) : ("within" as const),
           notify: s > b.limit_minor && !notified.has(b.id),
         };
@@ -43,24 +47,56 @@ const engine: BudgetEngine = async (req: EngineRequest) => {
 beforeAll(async () => {
   for (const [i, n] of SIZES.entries()) {
     const u = users[i];
-    await db.insert(schema.users).values({ id: u, username: u, password_hash: "x", email: `${u}@example.test`, email_verified_at: new Date() });
+    await db
+      .insert(schema.users)
+      .values({
+        id: u,
+        username: u,
+        password_hash: "x",
+        email: `${u}@example.test`,
+        email_verified_at: new Date(),
+      });
     await db.insert(schema.accounts).values({ id: `${u}-acct`, user_id: u, name: "A" });
-    await db.insert(schema.categories).values(Array.from({ length: n }, (_, k) => ({ id: `${u}-c${k}`, user_id: u, name: `C${k}` })));
-    await db.insert(schema.budgets).values(Array.from({ length: n }, (_, k) => ({ id: `${u}-b${k}`, user_id: u, category_id: `${u}-c${k}`, limit_minor: 100 })));
+    await db
+      .insert(schema.categories)
+      .values(
+        Array.from({ length: n }, (_, k) => ({ id: `${u}-c${k}`, user_id: u, name: `C${k}` })),
+      );
+    await db
+      .insert(schema.budgets)
+      .values(
+        Array.from({ length: n }, (_, k) => ({
+          id: `${u}-b${k}`,
+          user_id: u,
+          category_id: `${u}-c${k}`,
+          limit_minor: 100,
+        })),
+      );
     // every budget over: 2 rows of -100.00 per category this month
     await db.insert(schema.transactions).values(
       Array.from({ length: n * 2 }, (_, k) => ({
-        id: `${u}-t${k}`, user_id: u, account_id: `${u}-acct`, date: `${MONTH}-01`, amount_minor: -10000, category_id: `${u}-c${k % n}`,
+        id: `${u}-t${k}`,
+        user_id: u,
+        account_id: `${u}-acct`,
+        date: `${MONTH}-01`,
+        amount_minor: -10000,
+        category_id: `${u}-c${k % n}`,
       })),
     );
   }
 });
 
 afterAll(async () => {
-  await db.delete(schema.budget_notifications).where(inArray(schema.budget_notifications.user_id, users));
+  await db
+    .delete(schema.budget_notifications)
+    .where(inArray(schema.budget_notifications.user_id, users));
 });
 
-const counts: Record<string, Record<number, number>> = { overview: {}, firstCheck: {}, steadyCheck: {} };
+const counts: Record<string, Record<number, number>> = {
+  overview: {},
+  firstCheck: {},
+  steadyCheck: {},
+};
 
 describe("statements per request", () => {
   it.each(SIZES)("counts statements with %i budgets", async (n) => {
@@ -69,15 +105,24 @@ describe("statements per request", () => {
     expect(ov.result.budgets.every((b) => b.status === "over")).toBe(true);
     counts.overview[n] = ov.sql.length;
 
-    const first = await recordStatements(() => checkBudgetAlerts(u, { engine, now: NOW, sendEmail: async () => {} }));
+    const first = await recordStatements(() =>
+      checkBudgetAlerts(u, { engine, now: NOW, sendEmail: async () => {} }),
+    );
     expect(first.result.sent).toBe(n);
     counts.firstCheck[n] = first.sql.length;
 
-    const steady = await recordStatements(() => checkBudgetAlerts(u, { engine, now: NOW, sendEmail: async () => {} }));
+    const steady = await recordStatements(() =>
+      checkBudgetAlerts(u, { engine, now: NOW, sendEmail: async () => {} }),
+    );
     expect(steady.result.claimed).toBe(0);
     counts.steadyCheck[n] = steady.sql.length;
-    process.stderr.write(`>> scenario10 budgets=${n} overview=${ov.sql.length} firstCheck=${first.sql.length} steadyCheck=${steady.sql.length}\n`);
-    if (n === 5) process.stderr.write(`>> scenario10 firstCheck statements (5 budgets):\n${first.sql.map((s) => "   " + s.slice(0, 140)).join("\n")}\n`);
+    process.stderr.write(
+      `>> scenario10 budgets=${n} overview=${ov.sql.length} firstCheck=${first.sql.length} steadyCheck=${steady.sql.length}\n`,
+    );
+    if (n === 5)
+      process.stderr.write(
+        `>> scenario10 firstCheck statements (5 budgets):\n${first.sql.map((s) => "   " + s.slice(0, 140)).join("\n")}\n`,
+      );
   });
 
   it("the overview runs the same number of statements for 1, 5 and 20 budgets", () => {
@@ -120,7 +165,9 @@ describe("EXPLAIN on PGlite", () => {
         and "transactions"."date" >= ${"2026-06-01"} and "transactions"."date" < ${"2026-07-01"})
       order by "transactions"."date" asc, "transactions"."id" asc`);
     const lines = (plan.rows as { "QUERY PLAN": string }[]).map((r) => r["QUERY PLAN"]);
-    process.stderr.write(`>> scenario10 PGlite EXPLAIN:\n${lines.map((l) => "   " + l).join("\n")}\n`);
+    process.stderr.write(
+      `>> scenario10 PGlite EXPLAIN:\n${lines.map((l) => "   " + l).join("\n")}\n`,
+    );
     expect(lines.join("\n")).toContain("transactions_user_date_idx");
   });
 });

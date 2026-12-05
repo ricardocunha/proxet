@@ -14,7 +14,9 @@ client.query = async (...args: unknown[]) => {
   return original(...args);
 };
 
-export async function recordStatements<T>(fn: () => Promise<T>): Promise<{ result: T; sql: string[] }> {
+export async function recordStatements<T>(
+  fn: () => Promise<T>,
+): Promise<{ result: T; sql: string[] }> {
   statements.length = 0;
   recording = true;
   try {

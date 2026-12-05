@@ -1,4 +1,5 @@
-import { createServer, type Server, type Socket } from "node:http";
+import { createServer, type Server } from "node:http";
+import type { Socket } from "node:net";
 
 // Review-only fake of the Python budget engine on 127.0.0.1:<port>.
 // "ok": answers POST /v1/evaluate with the real rules (signed expenses summed

@@ -34,9 +34,9 @@ beforeAll(async () => {
   engine = await startFakeEngine(PORT);
   await db.insert(schema.users).values({ id: USER, username: USER, password_hash: "x" });
   await db.insert(schema.accounts).values({ id: ACCOUNT, user_id: USER, name: "Main" });
-  await db.insert(schema.categories).values([
-    { id: "review-import-food", user_id: USER, name: "Food" },
-  ]);
+  await db
+    .insert(schema.categories)
+    .values([{ id: "review-import-food", user_id: USER, name: "Food" }]);
   await db.insert(schema.budgets).values({
     id: "review-import-budget",
     user_id: USER,
