@@ -333,7 +333,7 @@ describe("4. a write crosses the limit while another write is committing", () =>
     expect((await ledger(budgetId)).map((r) => r.outcome)).toEqual(["sent"]);
   });
 
-  it("a limit raise between the crossing write and its check suppresses the alert (deterministic)", async () => {
+  it("a limit raise between the crossing write and its check keeps the alert (deterministic)", async () => {
     const user = await seedUser(1);
     const cat = user.categoryIds[0];
     const budgetId = await addBudget(user.userId, cat, 10_000);
