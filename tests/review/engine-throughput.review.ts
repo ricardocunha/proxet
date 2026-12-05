@@ -3,7 +3,7 @@
 // 2 s timeout). Two request sizes: a typical month (300 rows) and the
 // 20,000-row month. Needs REVIEW_ENGINE_URL.
 // Run: REVIEW_ENGINE_URL=http://127.0.0.1:8094 \
-//      pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/engine-throughput.test.ts
+//      pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/engine-throughput.review.ts
 import { expect, it } from "vitest";
 import { evaluateBudgets, type EngineRequest } from "../../src/server/budget-engine.server.ts";
 

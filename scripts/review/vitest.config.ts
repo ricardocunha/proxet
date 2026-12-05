@@ -11,7 +11,8 @@ export default defineConfig({
   root,
   resolve: { tsconfigPaths: true },
   test: {
-    include: ["tests/review/**/*.test.ts"],
+    include: ["tests/review/**/*.review.ts"],
+    exclude: ["tests/review/races.review.ts"],
     environment: "node",
     setupFiles: ["./tests/setup.ts"],
     testTimeout: 120_000,

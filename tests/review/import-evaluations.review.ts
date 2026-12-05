@@ -1,7 +1,7 @@
 // Scenario 7: a CSV import of 1,000 rows costs one budget evaluation, not
 // one per row. Drives confirmImport's real handler (in-process, see
 // server-fn-harness.ts) against a counting fake engine over HTTP.
-// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/import-evaluations.test.ts
+// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/import-evaluations.review.ts
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 const PORT = 8094;

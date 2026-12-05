@@ -2,7 +2,7 @@
 // hanging (accepts, never answers), how long do writes and the Budgets page
 // wait? Real handlers in-process (server-fn-harness.ts), PGlite in memory,
 // fake engine over HTTP on 127.0.0.1:8094. Modes are interleaved per round.
-// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/engine-down-latency.test.ts
+// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/engine-down-latency.review.ts
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {

@@ -2,7 +2,7 @@
 // checked one at a time, so each waits the full 2 s client timeout, and an
 // engine-unavailable result is not counted as a failure in the summary.
 // Fake hanging engine on 127.0.0.1:8094 (port must be free).
-// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/sweep-hanging-engine.test.ts
+// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/sweep-hanging-engine.review.ts
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 vi.hoisted(() => {

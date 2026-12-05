@@ -2,7 +2,7 @@
 // 1, 5 and 20 budgets, counted by a statement logger on the PGlite client
 // (query-log.ts), plus EXPLAIN for the month query on PGlite. In-process
 // fake engine (deps.engine) so the count is only the app's SQL.
-// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/sql-per-request.test.ts
+// Run: pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/sql-per-request.review.ts
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { inArray, sql } from "drizzle-orm";
 import { db, schema } from "../../src/db/index.ts";

@@ -5,7 +5,7 @@
 // Needs REVIEW_PG_URL (empty Postgres) and REVIEW_ENGINE_URL (real engine).
 // Run: REVIEW_PG_URL=postgres://postgres:review@127.0.0.1:55434/postgres \
 //      REVIEW_ENGINE_URL=http://127.0.0.1:8094 \
-//      pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/postgres-scale.test.ts
+//      pnpm exec vitest run --config scripts/review/vitest.config.ts tests/review/postgres-scale.review.ts
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
