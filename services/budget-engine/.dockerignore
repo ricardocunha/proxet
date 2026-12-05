@@ -1,0 +1,12 @@
+# Build context for the engine image: only pyproject.toml, uv.lock,
+# .python-version and budget_engine/ are used.
+.venv
+.pytest_cache
+.hypothesis
+.ruff_cache
+**/__pycache__
+**/*.pyc
+tests
+Dockerfile
+.dockerignore
+README.md

@@ -1,9 +1,12 @@
 #
 # PRs: full check (typecheck, lint, unit, E2E against the production build).
-# Merges to main: same check, then build and push the Docker image to GHCR
-# tagged with the commit SHA. Deployment pulls a SHA-tagged image — see
-# docs/runbooks/deploy.md; the deploy step itself is added once a hosting
-# provider is provisioned.
+# Merges to main: same check, then build and push two Docker images to GHCR,
+# each tagged with the commit SHA and latest:
+#   ghcr.io/<repo>                the app (root Dockerfile)
+#   ghcr.io/<repo>/budget-engine  the budget engine (services/budget-engine)
+# Deployment pulls both SHA-tagged images and runs the engine only on the
+# app's private network, never on a host port — see docs/runbooks/deploy.md;
+# the deploy step itself is added once a hosting provider is provisioned.
 
 name: CI
 
@@ -39,7 +42,7 @@ jobs:
           retention-days: 7
 
   docker:
-    # Publish an image only for code that passed the full check on main.
+    # Publish the images only for code that passed the full check on main.
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -68,6 +71,21 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
             APP_VERSION=${{ github.sha }}
+      # Budget engine: same SHA + latest tags, its own image and context.
+      - uses: docker/metadata-action@v5
+        id: meta-engine
+        with:
+          images: ghcr.io/${{ github.repository }}/budget-engine
+          tags: |
+            type=sha,prefix=
+            type=raw,value=latest
+      - uses: docker/build-push-action@v6
+        with:
+          context: services/budget-engine
+          file: services/budget-engine/Dockerfile
+          push: true
+          tags: ${{ steps.meta-engine.outputs.tags }}
+          labels: ${{ steps.meta-engine.outputs.labels }}
 
   # Deployment (staging on merge, manual promote to prod) is intentionally
   # not wired yet: no hosting provider is provisioned. When it is, add a

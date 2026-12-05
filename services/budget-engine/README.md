@@ -19,6 +19,14 @@ pnpm run engine --port 8101         # another port
 
 Or from this directory: `uv run python -m budget_engine [--host HOST] [--port PORT]`.
 
+## Docker
+
+`Dockerfile` here builds the production image (`python:3.12-slim`, runtime dependencies only, non-root, binds `0.0.0.0:8001`). CI pushes it as `ghcr.io/<repo>/budget-engine`. The engine has no authentication, so run it only on a private network shared with the app and never publish its port. See `docs/runbooks/deploy.md`.
+
+```sh
+docker build -t budget-engine services/budget-engine   # from the repo root
+```
+
 ## Test
 
 From the repo root: `pnpm run test:py`. From this directory:
