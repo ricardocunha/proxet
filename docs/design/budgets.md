@@ -242,10 +242,10 @@ Decisions you confirmed on 2026-12-04 are marked *(confirmed)*. The rest are my 
 
 ## 8. Python service operations
 
-- **Process.** `uvicorn budget_engine.app:app --host 127.0.0.1 --port 8001`. It binds to loopback in dev and test. In production it runs as a second container on a private network next to the app container.
+- **Process.** `uvicorn budget_engine.app:app --host 127.0.0.1 --port 8001`. It binds to loopback in dev and test. In production it runs as a second container on a private network next to the app container. The image's command binds `0.0.0.0` so the app can reach it, so the network is the only protection: the engine is never published on a host port (`docs/runbooks/deploy.md`).
 - **No authentication in v1.** The service is stateless and the payload has no identifiers. It must never be exposed publicly. Section 12 lists this as a limitation.
 - **Logging.** The access log has method, path, status, and duration only. The app never logs request or response bodies. Errors log the exception type and the counts of budgets and rows.
-- **Docker.** A new `services/budget-engine/Dockerfile` on `python:3.12-slim`. The CI `docker` job builds and pushes a second image.
+- **Docker.** `services/budget-engine/Dockerfile` on `python:3.12-slim`, with runtime dependencies from `uv sync --locked --no-dev`, running as a non-root user. The CI `docker` job builds and pushes it as `ghcr.io/<repo>/budget-engine`, tagged with the commit SHA and `latest` like the app.
 - **Local dev.** A new `pnpm run engine` script starts the service with `uv run`.
 
 ## 9. Compliance
