@@ -779,6 +779,89 @@ describe("changing the limit of a budget that is over", () => {
     expect(mail.sent).toHaveLength(1);
     expect((await ledgerOf(budgetId)).map((r) => r.outcome)).toEqual(["sent"]);
   });
+
+  it("saving the limit unchanged while over keeps the month's email", async () => {
+    const { userId, budgetId } = await overBudget();
+    const { engine } = computingEngine();
+
+    const result = await updateBudgetLimitForUser(
+      userId,
+      { id: budgetId, limit: "100.00" },
+      { engine, now: DECEMBER_NOW },
+    );
+
+    expect(result).toMatchObject({ success: true, data: { limitMinor: 10000 } });
+    expect(await ledgerOf(budgetId)).toEqual([]);
+
+    const mail = emailSink();
+    await checkBudgetAlerts(userId, {
+      engine,
+      now: DECEMBER_NOW,
+      sendEmail: mail.sendEmail,
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect((await ledgerOf(budgetId)).map((r) => r.outcome)).toEqual(["sent"]);
+  });
+
+  it("lowering the limit while over suppresses the month's email", async () => {
+    const { userId, budgetId } = await overBudget();
+    const { engine } = computingEngine();
+
+    const result = await updateBudgetLimitForUser(
+      userId,
+      { id: budgetId, limit: "95.00" },
+      { engine, now: DECEMBER_NOW },
+    );
+
+    expect(result).toMatchObject({ success: true, data: { limitMinor: 9500 } });
+    expect((await ledgerOf(budgetId)).map((r) => r.outcome)).toEqual([
+      "suppressed",
+    ]);
+
+    const mail = emailSink();
+    await checkBudgetAlerts(userId, {
+      engine,
+      now: DECEMBER_NOW,
+      sendEmail: mail.sendEmail,
+    });
+    expect(mail.sent).toEqual([]);
+    expect((await ledgerOf(budgetId)).map((r) => r.outcome)).toEqual([
+      "suppressed",
+    ]);
+  });
+
+  it("lowering the limit to one the spending is still within writes no ledger row", async () => {
+    // Limit 200.00 against 110.00 spent, lowered to 150.00: still within.
+    const { userId, budgetId } = await overBudget(20_000);
+    const { engine, calls } = computingEngine();
+
+    const result = await updateBudgetLimitForUser(
+      userId,
+      { id: budgetId, limit: "150.00" },
+      { engine, now: DECEMBER_NOW },
+    );
+
+    expect(result).toMatchObject({ success: true, data: { limitMinor: 15000 } });
+    expect(calls).toHaveLength(1);
+    expect(await ledgerOf(budgetId)).toEqual([]);
+  });
+
+  it.each([
+    ["a raise", 0, "105.00"],
+    ["an unchanged save", 0, "100.00"],
+    ["a lowering", 1, "95.00"],
+  ])("%s while over asks the engine %i time(s)", async (_name, expectedCalls, limit) => {
+    const { userId, budgetId } = await overBudget();
+    const { engine, calls } = computingEngine();
+
+    await updateBudgetLimitForUser(
+      userId,
+      { id: budgetId, limit },
+      { engine, now: DECEMBER_NOW },
+    );
+
+    expect(calls).toHaveLength(expectedCalls);
+  });
 });
 
 describe("no personal identifiers in the engine request", () => {
