@@ -17,7 +17,9 @@ import {
   type EngineRequest,
   type EngineResult,
 } from "../src/server/budget-engine.server.ts";
+import { checkBudgetAlerts } from "../src/server/budget-alerts.server.ts";
 import { hardDeleteUser } from "../src/server/compliance.server.ts";
+import type { EmailMessage } from "../src/server/email.ts";
 
 // Budget server logic, called the way budgets.functions.ts calls it: a
 // user id plus input. The engine is always a fake, never the Python service.
@@ -612,7 +614,7 @@ describe("budgets overview with the engine down or slow", () => {
     },
   );
 
-  it("create and update ask the engine for suppression, delete does not, and all succeed when it throws", async () => {
+  it("create and a lowering update ask the engine for suppression, delete does not, and all succeed when it throws", async () => {
     const { engine, calls } = throwingEngine();
     const categoryId = crypto.randomUUID();
     await db
@@ -629,12 +631,13 @@ describe("budgets overview with the engine down or slow", () => {
     expect(
       await updateBudgetLimitForUser(
         owner,
-        { id: created.data.id, limit: "20" },
+        { id: created.data.id, limit: "5" },
         { engine },
       ),
     ).toMatchObject({ success: true });
-    // Spec AC10 (job 004): create and update each ask the engine whether the
-    // written budget is already over; delete never does.
+    // Spec AC10 (job 004): create and a lowering update each ask the engine
+    // whether the written budget is already over; delete never does. (Job
+    // 009: a raise or an unchanged save does not ask.)
     expect(calls).toHaveLength(2);
     // No budget is over (the engine threw), so no ledger row is written.
     expect(
@@ -647,6 +650,134 @@ describe("budgets overview with the engine down or slow", () => {
       await deleteBudgetForUser(owner, { id: created.data.id }, { engine }),
     ).toEqual({ success: true });
     expect(calls).toHaveLength(2);
+  });
+});
+
+// --- Limit changes while over (issue #9, review finding C1) ------------------
+
+/** A fake engine that computes spent and status from the request the way
+ * the real engine does for a single top-level category, and counts calls. */
+function computingEngine() {
+  return recordingEngine((request) => {
+    const [year, month] = request.month.split("-").map(Number);
+    return {
+      ok: true,
+      response: {
+        contract_version: 1,
+        month: request.month,
+        results: request.budgets.map((budget) => {
+          const spent = request.transactions
+            .filter((t) => {
+              const [y, m] = t.date.split("-").map(Number);
+              return (
+                t.category_id === budget.category_id &&
+                t.amount_minor < 0 &&
+                y === year &&
+                m === month
+              );
+            })
+            .reduce((sum, t) => sum - t.amount_minor, 0);
+          const over = spent > budget.limit_minor;
+          return {
+            budget_id: budget.id,
+            limit_minor: budget.limit_minor,
+            spent_minor: spent,
+            remaining_minor: budget.limit_minor - spent,
+            status: over ? ("over" as const) : ("within" as const),
+            notify: over && !request.notified_budget_ids.includes(budget.id),
+          };
+        }),
+      },
+    };
+  });
+}
+
+function emailSink() {
+  const sent: EmailMessage[] = [];
+  return {
+    sent,
+    sendEmail: async (message: EmailMessage) => {
+      sent.push(message);
+    },
+  };
+}
+
+describe("changing the limit of a budget that is over", () => {
+  const seeded: string[] = [];
+
+  afterEach(async () => {
+    while (seeded.length > 0) await hardDeleteUser(seeded.pop()!);
+  });
+
+  /** A user with a verified email and one budget whose month's spending
+   * (90.00 + 20.00) is 110.00. No ledger row yet. */
+  async function overBudget(limitMinor = 10_000) {
+    const userId = `budgets-over-${crypto.randomUUID()}`;
+    seeded.push(userId);
+    const categoryId = `${userId}-cat`;
+    const accountId = `${userId}-acc`;
+    const budgetId = `${userId}-budget`;
+    await db.insert(schema.users).values({
+      id: userId,
+      username: userId,
+      email: `${userId}@example.com`,
+      email_verified_at: new Date(),
+      password_hash: "x",
+    });
+    await db
+      .insert(schema.categories)
+      .values({ id: categoryId, user_id: userId, name: "Groceries" });
+    await db
+      .insert(schema.accounts)
+      .values({ id: accountId, user_id: userId, name: "Main" });
+    await db.insert(schema.transactions).values(
+      [
+        { date: "2026-12-05", amount_minor: -9_000 },
+        { date: "2026-12-06", amount_minor: -2_000 },
+      ].map((t) => ({
+        id: crypto.randomUUID(),
+        user_id: userId,
+        account_id: accountId,
+        category_id: categoryId,
+        ...t,
+      })),
+    );
+    await db.insert(schema.budgets).values({
+      id: budgetId,
+      user_id: userId,
+      category_id: categoryId,
+      limit_minor: limitMinor,
+    });
+    return { userId, budgetId };
+  }
+
+  const ledgerOf = (budgetId: string) =>
+    db
+      .select()
+      .from(schema.budget_notifications)
+      .where(eq(schema.budget_notifications.budget_id, budgetId));
+
+  it("raising the limit while still over keeps the month's email", async () => {
+    const { userId, budgetId } = await overBudget();
+    const { engine } = computingEngine();
+
+    const result = await updateBudgetLimitForUser(
+      userId,
+      { id: budgetId, limit: "105.00" },
+      { engine, now: DECEMBER_NOW },
+    );
+
+    expect(result).toMatchObject({ success: true, data: { limitMinor: 10500 } });
+    expect(await ledgerOf(budgetId)).toEqual([]);
+
+    const mail = emailSink();
+    await checkBudgetAlerts(userId, {
+      engine,
+      now: DECEMBER_NOW,
+      sendEmail: mail.sendEmail,
+    });
+    expect(mail.sent).toHaveLength(1);
+    expect((await ledgerOf(budgetId)).map((r) => r.outcome)).toEqual(["sent"]);
   });
 });
 
