@@ -28,7 +28,7 @@ const userA = "budgets-user-a";
 const userB = "budgets-user-b";
 
 /** Categories per user; tests take fresh ones so they never share rows. */
-const CATEGORY_COUNT = 40;
+const CATEGORY_COUNT = 60;
 const categoryOf = (userId: string, n: number) => `${userId}-cat-${n}`;
 let nextCategory = 0;
 const freshCategory = (userId: string) =>
@@ -94,18 +94,47 @@ describe("create a budget", () => {
     if ("success" in result) expect(rows[0].id).toBe(result.data.id);
   });
 
-  it.each(["0", "-5", "abc", "", "20000000.01"])(
-    "rejects the limit %j and stores nothing",
-    async (limit) => {
-      const result = await createBudgetForUser(userA, {
-        categoryId: freshCategory(userA),
-        limit,
-      });
+  it.each([
+    "0",
+    "-5",
+    "abc",
+    "",
+    "20000000.01",
+    "1.500,00",
+    "1,500",
+    "2k",
+    "1e3",
+    "0x10",
+    "12abc34",
+  ])("rejects the limit %j and stores nothing", async (limit) => {
+    const result = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit,
+    });
 
-      expect(result).toMatchObject({ error: expect.any(String) });
-      expect(await budgetRows(userA)).toEqual([]);
-    },
-  );
+    expect(result).toMatchObject({
+      error: expect.any(String),
+      code: "invalid_limit",
+    });
+    expect(await budgetRows(userA)).toEqual([]);
+  });
+
+  it.each([
+    ["150", 15000],
+    ["150.5", 15050],
+    ["150.50", 15050],
+    ["1500.00", 150000],
+  ])("stores the limit %j as the typed amount", async (limit, limitMinor) => {
+    const result = await createBudgetForUser(userA, {
+      categoryId: freshCategory(userA),
+      limit,
+    });
+
+    expect(result).toMatchObject({ success: true, data: { limitMinor } });
+    const rows = await budgetRows(userA);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].limit_minor).toBe(limitMinor);
+  });
 
   it("rejects a null limit and stores nothing", async () => {
     const result = await createBudgetForUser(userA, {
@@ -242,6 +271,21 @@ describe("owner scoping", () => {
     expect(result).toMatchObject({ error: expect.any(String) });
     expect(await budgetRows(userA)).toEqual([before]);
   });
+
+  it.each(["1.500,00", "1,500", "2k", "1e3", "0x10", "12abc34"])(
+    "the owner's update rejects the misread limit %j and changes nothing",
+    async (limit) => {
+      const before = await aBudget();
+
+      const result = await updateBudgetLimitForUser(userA, {
+        id: before.id,
+        limit,
+      });
+
+      expect(result).toMatchObject({ code: "invalid_limit" });
+      expect(await budgetRows(userA)).toEqual([before]);
+    },
+  );
 
   it("the owner's delete removes the budget", async () => {
     const before = await aBudget();
