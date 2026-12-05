@@ -111,20 +111,38 @@ export async function updateBudgetLimitForUser(
   const db = deps.db ?? defaultDb;
   const limitMinor = parseLimit(input.limit);
   if (limitMinor === null) return INVALID_LIMIT;
-  const updated = await db
-    .update(schema.budgets)
-    .set({ limit_minor: limitMinor, updated_at: new Date() })
-    .where(
-      and(eq(schema.budgets.id, input.id), eq(schema.budgets.user_id, userId)),
-    )
-    .returning({
-      id: schema.budgets.id,
-      categoryId: schema.budgets.category_id,
-      limitMinor: schema.budgets.limit_minor,
-    });
-  if (updated.length === 0) return BUDGET_NOT_FOUND;
-  await suppressIfOver(userId, input.id, deps);
-  return { success: true, data: updated[0] };
+  // Read the old limit and write the new one in one transaction, with the
+  // row locked: two parallel edits queue on the lock, so each compares
+  // against the limit the other committed, never a stale one.
+  const outcome = await db.transaction(async (tx) => {
+    const scope = and(
+      eq(schema.budgets.id, input.id),
+      eq(schema.budgets.user_id, userId),
+    );
+    const [current] = await tx
+      .select({ limitMinor: schema.budgets.limit_minor })
+      .from(schema.budgets)
+      .where(scope)
+      .for("update");
+    if (!current) return null;
+    const [updated] = await tx
+      .update(schema.budgets)
+      .set({ limit_minor: limitMinor, updated_at: new Date() })
+      .where(scope)
+      .returning({
+        id: schema.budgets.id,
+        categoryId: schema.budgets.category_id,
+        limitMinor: schema.budgets.limit_minor,
+      });
+    return { updated, lowered: limitMinor < current.limitMinor };
+  });
+  if (!outcome) return BUDGET_NOT_FOUND;
+  // Only a lowered limit suppresses (design section 7): a raise or an
+  // unchanged save while over leaves the month's email to the crossing
+  // write's check or the sweep. After the commit, so the FOR UPDATE lock is
+  // not held during the engine call.
+  if (outcome.lowered) await suppressIfOver(userId, input.id, deps);
+  return { success: true, data: outcome.updated };
 }
 
 /**
