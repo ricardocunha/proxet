@@ -27,7 +27,12 @@ separate service: `pnpm run engine` serves it on 127.0.0.1:8001 (`--port`,
 The Node app finds it at `BUDGET_ENGINE_URL` (default
 `http://127.0.0.1:8001`); `BILLING_FREE_MAX_BUDGETS` (default 3) sets the
 free-plan budget limit. If the engine is down, the budgets overview shows
-limits without spent figures.
+limits without spent figures. CI publishes the engine as its own image;
+see [docs/runbooks/deploy.md](docs/runbooks/deploy.md) for running both on a
+private network (never publish the engine's port).
+`bash scripts/smoke-images.sh` (Docker needed; `--no-engine` for the negative
+control; `SMOKE_APP_PORT` sets the host port) builds both images and checks
+them end to end.
 
 `pnpm run check` runs typecheck, lint, unit tests and E2E tests together.
 The E2E step starts its own budget engine on 127.0.0.1:8001 and the app on

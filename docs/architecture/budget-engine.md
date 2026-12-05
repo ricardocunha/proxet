@@ -27,7 +27,8 @@ flowchart LR
 - `budget_engine/engine.py:evaluate` is pure. No I/O and no logging. It imports only `collections` and `budget_engine.models`; `tests/test_purity.py` checks this with an AST allowlist.
 - `budget_engine/models.py` holds the Pydantic v2 models: `CategoryInput`, `BudgetInput`, `TransactionInput`, `EvaluateRequest`, `BudgetResult`, `EvaluateResponse`. Request models forbid extra fields. Money is `StrictInt` minor units (`limit_minor` > 0). `contract_version` must be the int 1 (a before-validator rejects `"1"` and booleans, because Pydantic cannot set `strict` on a `Literal`). Duplicate category or budget ids, and budgets pointing at a missing category, are rejected.
 - `budget_engine/app.py` is the FastAPI app: `GET /health`, `POST /v1/evaluate`, and middleware that writes one access record per request.
-- `budget_engine/__main__.py:main` starts uvicorn with `--host` (default 127.0.0.1) and `--port` (default 8001), `access_log=False`.
+- `budget_engine/__main__.py:main` starts uvicorn with `--host` (default 127.0.0.1) and `--port` (default 8001), `access_log=False`. The image passes `--host 0.0.0.0`; the default stays on loopback.
+- `services/budget-engine/Dockerfile` builds the production image (non-root, runtime dependencies only), pushed by CI as `ghcr.io/<repo>/budget-engine`. It has no authentication: run it only on an internal network shared with the app, never on a host port. See `docs/runbooks/deploy.md`.
 - `contracts/budget-engine/v1/cases/*.json`: 11 cases with keys `{name, request, status, response}`. `tests/test_contract.py` runs each over HTTP and through `evaluate`. On the TypeScript side, `tests/budget-engine-contract.test.ts` parses every case with the Zod request and response schemas and checks that `buildEngineRequest` reproduces `parent-and-child-over.json` from seeded rows.
 
 ## Responses and logging

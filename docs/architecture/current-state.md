@@ -298,10 +298,11 @@ Source: `src/server/analytics.server.ts`, called through `analytics.functions.ts
 
 ## 10. CI and Docker
 
-- **CI.** `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`. The `check` job uses Node 22, `pnpm install --frozen-lockfile`, installs Chromium, and runs `pnpm run check`. It uploads `playwright-report/` on failure. The `docker` job runs only on a push to `main` after `check` passes. It pushes an image to GHCR tagged with the commit SHA and `latest`. No deploy job exists.
+- **CI.** `.github/workflows/ci.yml` runs on pull requests and on pushes to `main`. The `check` job uses Node 22, `pnpm install --frozen-lockfile`, installs Chromium, and runs `pnpm run check`. It uploads `playwright-report/` on failure. The `docker` job runs only on a push to `main` after `check` passes. It pushes two images to GHCR, each tagged with the commit SHA and `latest`: the app (`ghcr.io/<repo>`) and the budget engine (`ghcr.io/<repo>/budget-engine`), as two separate metadata and build steps. No deploy job exists.
 - **Docker.** `Dockerfile` has two `node:22-bookworm-slim` stages. The build stage runs `pnpm run build`. The runtime stage copies `.output` and `drizzle/`, runs as user `node`, and starts `node .output/server/index.mjs`. The health check calls `/health`. `/health/ready` checks the database with `SELECT 1` and the AI backend.
+- **Budget engine image.** `services/budget-engine/Dockerfile` has two `python:3.12-slim` stages. The build stage copies `uv` and runs `uv sync --locked --no-dev --no-install-project`. The runtime stage holds only `/app/.venv` and `budget_engine/`, runs as `10001:10001`, and starts `python -m budget_engine --host 0.0.0.0 --port 8001`. It has a health check on `/health` and no `EXPOSE`. The engine has no authentication, so it runs only on an internal network shared with the app and is never published on a host port. The app reaches it through `BUDGET_ENGINE_URL`. See `docs/runbooks/deploy.md`.
 - **Build detail.** `scripts/copy-pglite-assets.mjs` copies the PGlite wasm files into `.output/server/_libs/` after `vite build`.
-- **Missing references.** The CI file names `docs/runbooks/deploy.md` and `features/104`. `CLAUDE.md` names `todo.md`. `.env.example` names `docs/self-hosted-llm.md`. None of these files are in the repository.
+- **Missing references.** The CI file names `features/104`. `CLAUDE.md` names `todo.md`. `.env.example` names `docs/self-hosted-llm.md`. None of these files are in the repository.
 
 ## 11. Conventions a new feature must follow
 
