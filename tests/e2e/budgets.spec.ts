@@ -158,7 +158,7 @@ test.describe("Budgets page", () => {
   }) => {
     await page.goto("/budgets");
 
-    for (const limit of ["abc", "0", "-5"]) {
+    for (const limit of ["abc", "0", "-5", "2k"]) {
       await addBudget(page, "Groceries", limit);
       await expect(page.getByRole("alert")).toHaveText(
         "Enter a monthly limit between 0.01 and 20000000.00.",
