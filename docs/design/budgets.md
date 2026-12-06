@@ -370,4 +370,3 @@ Each step ends with `pnpm run check` compared against the baseline.
 - **No service authentication.** The engine relies on network isolation.
 - **Payload size grows with activity.** The request carries every categorized transaction of the month. A user with thousands of rows a month sends a few hundred kilobytes per check.
 - **A second runtime.** Dev, CI, and Docker now need Python and `uv` as well as Node and `pnpm`.
-- **An existing bug is not fixed here.** `deleteCategory` filters its last three statements by category id only (review section 13, risk 1). The new budget deletes in that function filter by `user_id`, but the existing statements are unchanged. Fixing them belongs in a separate change.
