@@ -306,6 +306,41 @@ describe("deleteCategoryForUser: budgets", () => {
   });
 });
 
+describe("deleteCategoryForUser: a subcategory as reassignment target", () => {
+  const refusal = {
+    error: "Cannot reassign transactions to a subcategory of the category being deleted",
+  };
+
+  async function expectSubtreeBudgetsAndLedgerUntouched() {
+    expect((await remainingBudgets()).map((b) => b.id)).toEqual(
+      Object.values(budgetIds).sort(),
+    );
+    expect(await remainingLedgerIds()).toEqual(Object.values(ledgerIds).sort());
+  }
+
+  it("refuses a child as the target before any write", async () => {
+    const result = await deleteCategoryForUser(owner, {
+      id: ids.parent,
+      reassignToCategoryId: ids.child,
+    });
+
+    expect(result).toEqual(refusal);
+    await expectOwnerDataUntouched();
+    await expectSubtreeBudgetsAndLedgerUntouched();
+  });
+
+  it("refuses a grandchild as the target before any write", async () => {
+    const result = await deleteCategoryForUser(owner, {
+      id: ids.parent,
+      reassignToCategoryId: ids.grandchild,
+    });
+
+    expect(result).toEqual(refusal);
+    await expectOwnerDataUntouched();
+    await expectSubtreeBudgetsAndLedgerUntouched();
+  });
+});
+
 describe("deleteCategoryForUser: budget notification ledger", () => {
   it("removes the ledger rows of the deleted subtree's budgets and keeps the rest", async () => {
     const result = await deleteCategoryForUser(owner, { id: ids.parent });
