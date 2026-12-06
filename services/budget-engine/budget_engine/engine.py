@@ -5,7 +5,7 @@ Spending rolls up from each category to its ancestors. The ancestor walk follows
 has already visited, so loops and very deep chains terminate without recursion.
 """
 
-from collections import defaultdict
+from collections import defaultdict, deque
 
 from budget_engine.models import BudgetResult, EvaluateRequest, EvaluateResponse
 
@@ -27,17 +27,55 @@ def _spent_by_category(request: EvaluateRequest) -> dict[str, int]:
 
 
 def _rolled_up(request: EvaluateRequest) -> dict[str, int]:
-    """Spending per category including every category in its subtree (loop rule applied)."""
-    parent_of = {category.id: category.parent_id for category in request.categories}
-    totals: dict[str, int] = defaultdict(int)
+    """Spending per category including every category in its subtree (loop rule applied).
+
+    Runs in O(categories + transactions) with no recursion. Parent links form a functional
+    graph (at most one parent each), so the categories are trees hanging off either a root or
+    a loop. Leaves are peeled first (Kahn's order), each passing its subtree total to its
+    parent. What is left once no leaf remains is exactly the loops. Every loop member reaches
+    every other, so all of them get one shared total: everything that flows into the loop.
+    """
+    parent_of: dict[str, str] = {}
+    for category in request.categories:
+        parent_id = category.parent_id
+        if parent_id is not None:
+            parent_of[category.id] = parent_id
+    ids = [category.id for category in request.categories]
+    known = set(ids)
+    parent_of = {child: parent for child, parent in parent_of.items() if parent in known}
+
+    children_left: dict[str, int] = dict.fromkeys(ids, 0)
+    for parent in parent_of.values():
+        children_left[parent] += 1
+
+    totals: dict[str, int] = dict.fromkeys(ids, 0)
     for category_id, amount in _spent_by_category(request).items():
-        visited = {category_id}
         totals[category_id] += amount
-        current = parent_of[category_id]
-        while current is not None and current in parent_of and current not in visited:
-            visited.add(current)
-            totals[current] += amount
+
+    leaves = deque(category_id for category_id in ids if children_left[category_id] == 0)
+    while leaves:
+        child = leaves.popleft()
+        parent = parent_of.get(child)
+        if parent is None:
+            continue
+        totals[parent] += totals[child]
+        children_left[parent] -= 1
+        if children_left[parent] == 0:
+            leaves.append(parent)
+
+    for start in ids:
+        if children_left[start] == 0:
+            continue
+        loop = [start]
+        children_left[start] = 0
+        current = parent_of[start]
+        while current != start:
+            loop.append(current)
+            children_left[current] = 0
             current = parent_of[current]
+        shared = sum(totals[member] for member in loop)
+        for member in loop:
+            totals[member] = shared
     return totals
 
 
