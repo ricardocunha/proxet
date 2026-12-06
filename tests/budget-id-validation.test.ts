@@ -122,3 +122,25 @@ describe.each(cases)("$name with an id the rule forbids", ({ schema, idKey, inpu
     expect(result.error?.issues.map((issue) => issue.path)).toEqual([[idKey]]);
   });
 });
+
+const ACCEPTED_IDS: [string, string][] = [
+  ["a crypto.randomUUID() value", crypto.randomUUID()],
+  ["zz-sec-b", "zz-sec-b"],
+  ["no-such-budget", "no-such-budget"],
+  ["budgets-user-a-cat-59", "budgets-user-a-cat-59"],
+  ["128 characters", "a".repeat(128)],
+];
+
+const validInput: Record<string, (id: string) => Record<string, string>> = {
+  createBudgetSchema: (id) => ({ categoryId: id, limit: "150" }),
+  updateBudgetLimitSchema: (id) => ({ id, limit: "150" }),
+  deleteBudgetSchema: (id) => ({ id }),
+};
+
+describe.each(cases)("$name with an id the app uses", ({ name, schema, idKey }) => {
+  it.each(ACCEPTED_IDS)("accepts %s unchanged", (_label, id) => {
+    const result = schema.safeParse(validInput[name](id));
+    expect(result.success).toBe(true);
+    expect((result.data as Record<string, string>)[idKey]).toBe(id);
+  });
+});
