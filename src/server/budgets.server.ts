@@ -97,10 +97,30 @@ export async function createBudgetForUser(
       success: true as const,
       data: { id: inserted[0].id, categoryId: input.categoryId, limitMinor },
     };
+  }).catch((error: unknown) => {
+    // A category delete takes the same user-row lock, so the ownership check
+    // above already sees a committed delete. Safety net: a foreign-key
+    // violation from the insert means the category is gone, not a 500.
+    // Caught outside the callback: Postgres aborted that transaction, and it
+    // has been rolled back by now, so no statement runs inside it.
+    if (isForeignKeyViolation(error)) return CATEGORY_NOT_FOUND;
+    throw error;
   });
   // After the commit, so the FOR UPDATE lock is not held during the call.
   if ("success" in result) await suppressIfOver(userId, result.data.id, deps);
   return result;
+}
+
+/** Postgres 23503 (foreign_key_violation), on the error or on its `cause`. */
+function isForeignKeyViolation(error: unknown): boolean {
+  const codeOf = (value: unknown) =>
+    value !== null && typeof value === "object" && "code" in value
+      ? value.code
+      : undefined;
+  if (codeOf(error) === "23503") return true;
+  return (
+    error instanceof Error && codeOf(error.cause) === "23503"
+  );
 }
 
 export async function updateBudgetLimitForUser(
