@@ -33,6 +33,21 @@ What to fix first:
 5. **One user can stall the engine for everyone** (S1). A deep category chain blocks the event loop for seconds to tens of seconds.
 6. **A database error returns SQL and the limit amount to the client, and logs them** (S2).
 
+### Status after the fixes (2026-12-06)
+
+The findings below were found on `7bfe218` and are kept as written. The six fix-first items were then fixed through the factory, one issue each, each test-first:
+
+| Item | Issue | PR | Merge commit | Evidence |
+|---|---|---|---|---|
+| C1 | #9 | #15 | `f685597` | Both "4 > a limit raise ..." race tests pass on Postgres. The parallel one lost the alert in 0 of 50 attempts, down from 46. |
+| C4 | #10 | #16 | `51383e4` | `scripts/smoke-images.sh` failed before the engine image existed and passes after it. Its `--no-engine` control still fails. |
+| C3 | #11 | #17 | `a5319cd` | `parseLimit` accepts only `^\d+(\.\d{1,2})?$`. "2k", "1.500,00" and the other misread values return `invalid_limit`. |
+| C2, A6 | #12 | #18 | `a3a989e` | Race scenario 6 passes on Postgres in three runs of 50, with no throws and no half-done delete. A subcategory target is refused before any write. |
+| S1 | #13 | #20 | `e2f45ac` | A 30,000-category chain took 86 s before and 0.087 s after, and `/health` during a 15,000-category request went from 11.7 s to 0.042 s, both on a loaded machine. The 30k/10k ratio is 4.6 to 4.7 against a target of about 3, and request parsing accounts for the extra growth. |
+| S2 | #14 | #19 | `66a32c4` | A NUL or control character in a budget id fails input validation, and the response and log carry no SQL or amount. Other database failures still log their parameters through the starter's error handling. |
+
+Still open: the low findings in each section, and the S2 remainder above. Review also noted two problems that predate the fixes: request bodies have no size cap in the engine or the app (S6, S7), and at 390 px the header's "Sign out" button wraps.
+
 ---
 
 ## Code
