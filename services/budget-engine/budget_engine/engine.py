@@ -1,8 +1,11 @@
 """Budget rules as a pure function. No I/O, no logging.
 
-Spending rolls up from each category to its ancestors. The ancestor walk follows
-``parent_id`` links and stops at null, at an id not in the request, or at an id it
-has already visited, so loops and very deep chains terminate without recursion.
+Loop rule: a category's in-month spending counts once toward itself and once toward each
+distinct ancestor reached by following ``parent_id``, stopping at null, at an id not in
+the request, or at an id already reached. So every member of a parent loop shares one
+total: everything that flows into the loop. The rollup computes this iteratively in
+O(categories + transactions), with no recursion: it peels leaves first, passing each
+subtree total to its parent, and then gives each remaining loop its shared total.
 """
 
 from collections import defaultdict, deque
