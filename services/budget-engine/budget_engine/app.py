@@ -13,6 +13,7 @@ from fastapi import FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
+from starlette.concurrency import run_in_threadpool
 
 from budget_engine.engine import evaluate
 from budget_engine.models import EvaluateRequest
@@ -75,7 +76,8 @@ async def evaluate_budgets(request: Request) -> JSONResponse:
     except ValidationError as exc:
         return _error(422, "invalid_request", _describe(exc.errors(include_input=False)))
     try:
-        result = evaluate(parsed)
+        # Off the event loop, so a large request never stalls /health or other users.
+        result = await run_in_threadpool(evaluate, parsed)
     except Exception as exc:
         logger.error(
             "evaluate failed: %s categories=%d budgets=%d transactions=%d",
