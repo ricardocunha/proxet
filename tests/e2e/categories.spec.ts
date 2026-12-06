@@ -56,9 +56,12 @@ test.describe("Categories CRUD", () => {
     await page.getByRole("button", { name: "Add Category" }).click();
     await page.getByLabel("Name").fill("Edit Me");
     await page.getByRole("button", { name: "Create Category" }).click();
-    await expect(page.getByText("Edit Me")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Create Category" }),
+    ).toBeHidden();
 
     const row = page.getByTestId("category-row").filter({ hasText: "Edit Me" });
+    await expect(row).toBeVisible();
     await row.getByTestId("edit-category").click();
 
     await expect(page.getByRole("heading", { name: "Edit" })).toBeVisible();

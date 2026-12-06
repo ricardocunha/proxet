@@ -45,7 +45,8 @@ jobs:
     # Publish the images only for code that passed the full check on main.
     needs: check
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    # Pinned like check, so both jobs run on the same image.
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       packages: write
