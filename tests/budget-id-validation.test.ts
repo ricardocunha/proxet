@@ -104,3 +104,21 @@ describe.each(cases)("$name with a NUL id", ({ schema, idKey, input }) => {
     }
   });
 });
+
+const FORBIDDEN_IDS: [string, string][] = [
+  ["empty", ""],
+  ["tab", "\t"],
+  ["newline", "a\nb"],
+  ["U+001F", "a\u001fb"],
+  ["DEL U+007F", "a\u007fb"],
+  ["C1 U+0085", "a\u0085b"],
+  ["129 characters", "a".repeat(129)],
+];
+
+describe.each(cases)("$name with an id the rule forbids", ({ schema, idKey, input }) => {
+  it.each(FORBIDDEN_IDS)("rejects %s", (_label, id) => {
+    const result = schema.safeParse(input(id));
+    expect(result.success).toBe(false);
+    expect(result.error?.issues.map((issue) => issue.path)).toEqual([[idKey]]);
+  });
+});
