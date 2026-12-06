@@ -18,18 +18,27 @@ export type {
 // then delegates to budgets.server.ts, which holds every query. The limit
 // travels as text and is parsed server-side with parseAmountToMinor.
 
-const createBudgetSchema = z.object({
-  categoryId: z.string().min(1),
+// An id is a text primary key. Postgres text cannot store NUL, so an id
+// holding one must fail validation here, before any query runs (review
+// finding S2: the failed query's text carried the limit to the caller and
+// the log).
+export const budgetIdSchema = z
+  .string()
+  .min(1)
+  .regex(/^[^\u0000]*$/);
+
+export const createBudgetSchema = z.object({
+  categoryId: budgetIdSchema,
   limit: z.string().max(32),
 });
 
-const updateBudgetLimitSchema = z.object({
-  id: z.string().min(1),
+export const updateBudgetLimitSchema = z.object({
+  id: budgetIdSchema,
   limit: z.string().max(32),
 });
 
-const deleteBudgetSchema = z.object({
-  id: z.string().min(1),
+export const deleteBudgetSchema = z.object({
+  id: budgetIdSchema,
 });
 
 export const getBudgetsOverview = createServerFn({ method: "GET" }).handler(
