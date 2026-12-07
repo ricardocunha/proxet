@@ -23,6 +23,9 @@ async function importCsv(
   accountLabel: string,
 ) {
   await page.getByRole("link", { name: "Dashboard" }).click();
+  // The URL changes before the new route renders; wait for the Dashboard
+  // itself so the Import page really unmounts and resets.
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
   await page.getByRole("link", { name: "Import" }).click();
 
   // Upload step — click the "Choose File" label to open the native file chooser

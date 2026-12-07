@@ -15,6 +15,12 @@ import { test as base, expect, type Page } from "@playwright/test";
 // Both fixtures hit the same multi-user code path real users would hit;
 // they don't touch any global state, so tests run fully in parallel.
 
+// Playwright sends page.request calls through one keep-alive agent per
+// worker. A test's first request can reuse a socket the server is closing
+// after its idle timeout, which fails with ECONNRESET before the server
+// sees it. maxRetries retries exactly that error.
+const KEEP_ALIVE_RETRIES = 2;
+
 type SignedInUser = { userId: string; username: string };
 type UnauthUser = {
   userId: string;
@@ -65,7 +71,9 @@ const test = base.extend<{
     await use(page);
   },
   signedInUser: async ({ page }, use) => {
-    const res = await page.request.post("/test-create-user?seed=defaults");
+    const res = await page.request.post("/test-create-user?seed=defaults", {
+      maxRetries: KEEP_ALIVE_RETRIES,
+    });
     if (!res.ok()) {
       throw new Error(
         `/test-create-user failed (${res.status()}). Is NODE_ENV=test on the server?`,
@@ -77,6 +85,7 @@ const test = base.extend<{
   unauthUser: async ({ page }, use) => {
     const res = await page.request.post(
       "/test-create-user?seed=defaults&signIn=false",
+      { maxRetries: KEEP_ALIVE_RETRIES },
     );
     if (!res.ok()) {
       throw new Error(
