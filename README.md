@@ -38,13 +38,62 @@ them end to end.
 The E2E step starts its own budget engine on 127.0.0.1:8001 and the app on
 port 3000, so stop a local `pnpm run engine` and `pnpm run dev` first.
 
-The Budgets page is at `/budgets` (sidebar entry after Categories). To see it
-with data, start the app with `TEST_MODE=1` and open `/test-demo-budgets`: it
-signs you in as a fresh demo user with budgets, one of them over, and
-redirects to `/budgets`. The over-budget email is at
-`/test-emails?to=<demo user>@example.com`.
+The Budgets page is at `/budgets` (sidebar entry after Categories).
+[Demo](#demo) below shows it with data.
+
 Project conventions are documented in [CLAUDE.md](CLAUDE.md) (identical to
 [AGENTS.md](AGENTS.md)).
+
+## Demo
+
+Start the engine and the app in two terminals. Ports 8001 and 3000 must be
+free.
+
+```bash
+pnpm run engine              # budget engine on 127.0.0.1:8001
+TEST_MODE=1 pnpm run dev     # app on 127.0.0.1:3000, in-memory database
+```
+
+Open <http://127.0.0.1:3000/test-demo-budgets>. It creates a fresh verified
+user, signs you in and redirects to `/budgets`. Nothing has to be filled in
+by hand. The user gets:
+
+| What         | Seeded                                                                                             |
+| ------------ | -------------------------------------------------------------------------------------------------- |
+| Categories   | The default tree, such as Groceries / Vegetables, Transport / Fuel, Entertainment / Dining Out     |
+| Account      | `Main` (PLN)                                                                                       |
+| Budgets      | Groceries 500.00, Transport 400.00, Entertainment 200.00 (the free-plan limit of 3)                |
+| Transactions | Vegetables -320.00, Supermarket -210.00, refund +50.00, Fuel -120.00, a train pass -900.00 last month |
+
+A budget needs a category. A spent figure needs a transaction, which needs
+an account.
+
+Walkthrough:
+
+1. `/budgets` shows three states. Groceries has 530.00 spent and is over by
+   30.00: the Vegetables expense rolls up to its parent and the refund does
+   not count. Transport has 120.00 spent and 280.00 left: last month's
+   expense does not count. Entertainment has nothing spent. The add form is
+   replaced by the free-plan limit message and an upgrade link.
+2. `/test-emails` lists the captured emails as JSON. It holds one, for
+   Groceries. Add `?to=<address>` to filter by recipient.
+3. On `/transactions`, add an expense of 150.00 on account Main, category
+   Dining Out. Entertainment shows 150.00 spent and 50.00 left. Add 60.00 on
+   Entertainment: it shows 210.00, over by 10.00, and `/test-emails` holds a
+   second email.
+4. Add 20.00 more on Entertainment. Spent is 230.00 and there are still two
+   emails: at most one per budget per month.
+5. Add 1000.00 on Entertainment with **Income** checked. Spent does not move.
+6. On `/budgets`, remove Transport: the add form returns, without the
+   categories that already have a budget. Add Health with 300.00. Edit
+   Groceries to 600.00: the badge goes and it shows 70.00 left.
+7. Stop the engine and reload `/budgets`. Limits stay, Spent and Left show
+   a dash and a notice says the figures are unavailable. Start the engine
+   again and they return.
+
+The data is in memory, so restarting the app clears it. Each visit to
+`/test-demo-budgets` creates a new user. The seeded transactions carry a UTC
+date, so west of UTC the list shows them one day early.
 
 ## How we'd like you to work
 
